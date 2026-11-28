@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>BitMagic.X16Oscar64</RootNamespace>
+    <Description>Oscar64 debug information (.dbj) for the Commander X16: reader, line and scope lookups, value decoding and a C expression evaluator.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitMagic.X16Oscar64.Tests" />
+  </ItemGroup>
+
+</Project>

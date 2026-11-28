@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Oscar64 debug mode X16D loads (see BitMagic.X16Debugger/Modes). It's built against X16D's own
+    BitMagic.X16Debugger, which X16D supplies at run time, so that isn't copied to the output.
+    With a local BitMagic checkout that pulls in the native emulator core, so like X16D a Debug build
+    goes through MSBuild, x64:
+
+      msbuild src/BitMagic.X16Oscar64.Debugger /restore /p:Configuration=Debug /p:Platform=x64
+  -->
+
+  <PropertyGroup>
+    <RootNamespace>BitMagic.X16Oscar64.Debugger</RootNamespace>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Description>Debugs C programs compiled with Oscar64 for the Commander X16, in X16D.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BitMagic.X16Oscar64\BitMagic.X16Oscar64.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseLocalBitMagic)' == 'true'">
+    <ProjectReference Include="$(BitMagicRoot)BitMagic.X16Debugger\BitMagic.X16Debugger\BitMagic.X16Debugger.csproj" Private="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseLocalBitMagic)' != 'true'">
+    <PackageReference Include="BitMagic.X16Debugger" Version="$(BitMagicPackageVersion)" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
