@@ -135,8 +135,11 @@ jobs:
       - name: Push to NuGet
         run: dotnet nuget push "nuget/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate
 
+      # each store goes on its own, so one failing doesn't hold back the others
       - name: Publish to the VS Marketplace
+        if: ${{ !cancelled() }}
         run: npx @vscode/vsce@4.1.1 publish --oidc --packagePath vsix/*.vsix
 
       - name: Publish to Open VSX
+        if: ${{ !cancelled() }}
         run: npx ovsx@1.4.0 publish --trusted-publishing --packagePath vsix/*.vsix

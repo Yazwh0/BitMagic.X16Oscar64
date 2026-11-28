@@ -11,12 +11,15 @@ $g.SmoothingMode = 'AntiAlias'
 $g.InterpolationMode = 'HighQualityBicubic'
 $g.DrawImage($butterfly, 0, 0, 128, 128)
 
-# white bold text with a black outline along the bottom
+# white Arial Black with a black outline, on the same baseline as the BASIC icon's (its text is Arial Black 30);
+# "Oscar64" is longer, so it's the largest size that fits
 $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-$format = New-Object System.Drawing.StringFormat
-$format.Alignment = 'Center'
-$path.AddString('Oscar64', (New-Object System.Drawing.FontFamily 'Arial'), [int][System.Drawing.FontStyle]::Bold, 27, (New-Object System.Drawing.RectangleF 0, 92, 128, 36), $format)
-$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), 5
+$path.AddString('Oscar64', (New-Object System.Drawing.FontFamily 'Arial Black'), [int][System.Drawing.FontStyle]::Regular, 25.5, (New-Object System.Drawing.PointF 0, 0), [System.Drawing.StringFormat]::GenericTypographic)
+$bounds = $path.GetBounds()
+$move = New-Object System.Drawing.Drawing2D.Matrix
+$move.Translate(64 - $bounds.X - $bounds.Width / 2, 123 - $bounds.Bottom)
+$path.Transform($move)
+$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), 4
 $pen.LineJoin = 'Round'
 $g.DrawPath($pen, $path)
 $g.FillPath([System.Drawing.Brushes]::White, $path)
