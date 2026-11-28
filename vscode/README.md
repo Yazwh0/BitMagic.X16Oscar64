@@ -14,7 +14,7 @@ Debug C programs for the Commander X16 in VS Code, at the level of the C source.
 
 ## Getting started
 
-Open a folder with a C file and press F5, or use **Debug C File on the X16** from the editor's run button. Or run **X16 Oscar64: Create X16 Oscar64 Project** for a program to try it on.
+Open a folder with a C file and press F5, or use **Debug C File on the X16** from the editor's run button. Or run **X16 Oscar64: Create X16 Oscar64 Project** for a program to try it on; with no folder open, the Explorer has a button for it too.
 
 The extension compiles with `-tm=x16 -g -n -O0` into a `build` folder next to the program, then debugs the result. If Oscar64 isn't on your PATH (or set in `bitMagicX16Oscar64.compilerPath`), it offers to download it.
 
@@ -51,7 +51,7 @@ To debug a `.prg` you've built yourself, point `program` at it. It needs Oscar64
 | Run C File on the X16 | The same, without debugging. |
 | Compile C File with Oscar64 | Just compile, with the messages in the Problems view. |
 | Show the X16 Screen | Open the X16 Screen tab. |
-| Create X16 Oscar64 Project | Write a `main.c` and `launch.json` into a folder, to try it on. |
+| Create X16 Oscar64 Project | Write a `main.c` and `launch.json` into a folder, to try it on. Also in the Explorer when no folder is open. |
 
 | Setting | |
 |---|---|

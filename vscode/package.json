@@ -82,6 +82,13 @@
                 "category": "X16 Oscar64"
             }
         ],
+        "viewsWelcome": [
+            {
+                "view": "explorer",
+                "contents": "You can create a new X16 Oscar64 project, with a C program to try the debugger on.\n[Create X16 Oscar64 Project](command:x16oscar64.createProject)",
+                "when": "workspaceFolderCount == 0"
+            }
+        ],
         "menus": {
             "editor/title/run": [
                 {
