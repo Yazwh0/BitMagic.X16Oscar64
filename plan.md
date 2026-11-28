@@ -27,7 +27,7 @@ This plan is written to be picked up cold, so it carries the background as well 
 - `tests/`: unit tests; ROM tests that run code on the BitMagic emulator directly (`RomMachine`); and DAP tests (`DapClient`) that start X16D with `--headless`, launch a project and drive it as VSCode would.
 - `vscode/`: the extension. Its launch type writes an X16D project with `debugMode` set to the bundled mode, then hands VSCode a `bmasm` configuration so BitMagic's own adapter runs it. It depends on the BitMagic extension (`extensionDependencies`) and activates it early so its X16D update check runs before debugging. It also has an X16 Screen tab (display and typing) and a live view.
 - `Directory.Build.props`: `UseLocalBitMagic` picks a `../BitMagic` checkout if there is one, otherwise NuGet packages at `BitMagicPackageVersion`; `Directory.Build.user.props` (gitignored) overrides it per machine.
-- `.github/workflows/workflow.yml`: build and test on push and PR; a `v*` tag publishes the NuGet packages (trusted publishing, `NUGET_USER` secret), the extension to the VS Marketplace (trusted publishing, `vsce publish --oidc`, vsce 4.1.1) and Open VSX (`VSCODIUM` secret). The policies on nuget.org and the Marketplace name the workflow file and repository, so a new repo needs its own.
+- `.github/workflows/workflow.yml`: build and test on push and PR; a `v*` tag publishes the NuGet packages (trusted publishing, `NUGET_USER` secret), the extension to the VS Marketplace (trusted publishing, `vsce publish --oidc`, vsce 4.1.1) and Open VSX (trusted publishing, `ovsx publish --trusted-publishing`). The policies on nuget.org, the Marketplace and Open VSX name the workflow file and repository, so a new repo needs its own.
 - Licence GPL-3.0, the same as BitMagic (`LICENSE.txt`, `"license": "GPL-3.0-or-later"` in the extension).
 
 ### What Oscar64 gives a debugger
@@ -189,16 +189,16 @@ Original notes:
 
 **Done here** (2026-11-27):
 - NuGet packages `BitMagic.X16Oscar64` and `BitMagic.X16Oscar64.Debugger` (the latter depends only on the former; BitMagic.X16Debugger is `PrivateAssets`). Both build against the BitMagic NuGet packages (0.1.92) as well as a checkout. The DAP test `TheDebugModeLoadsFromItsNuGetPackage` has X16D load the mode by `package` from `artifacts/packages` into a throwaway cache (`daptests.sh` packs first).
-- `.github/workflows/workflow.yml`, from BitMagic.X16Basic's: Windows runner, the official emulator's ROM (r48) for the snapshots, unit tests (Oscar64 downloads itself), pack, the extension (compile, test, package), and on a `v*` tag publishing to NuGet (trusted publishing, `NUGET_USER`), the Marketplace (`vsce publish --oidc`) and Open VSX (`VSCODIUM`).
+- `.github/workflows/workflow.yml`, from BitMagic.X16Basic's: Windows runner, the official emulator's ROM (r48) for the snapshots, unit tests (Oscar64 downloads itself), pack, the extension (compile, test, package), and on a `v*` tag publishing to NuGet (trusted publishing, `NUGET_USER`), the Marketplace (`vsce publish --oidc`) and Open VSX (`ovsx publish --trusted-publishing`).
 - The icon: BitMagic's butterfly with "Oscar64", made by `vscode/scripts/make-icon.ps1` (System.Drawing), in the packages and the extension.
 - Documentation pages in `docs/Oscar64` (landing, Debugging, Settings) to the docs' `STYLE.md`, with what to copy where in `docs/README.md`. Not put into `BitMagic/BitMagic.Documentation`: that checkout is on another branch with uncommitted work.
 
-**Left for the user**: create the GitHub repo; trusted publishing policies on nuget.org and the Marketplace naming this repo and `workflow.yml`; the `NUGET_USER` and `VSCODIUM` secrets; move the docs into BitMagic.Documentation; try the extension in a real VSCode window (F5 in `vscode/`).
+**Left for the user**: create the GitHub repo; trusted publishing policies on nuget.org, the Marketplace and Open VSX naming this repo and `workflow.yml`; the `NUGET_USER` secret; move the docs into BitMagic.Documentation; try the extension in a real VSCode window (F5 in `vscode/`).
 
 Original notes:
 
 - Same shape as BitMagic.X16Basic: `Directory.Build.props` with `UseLocalBitMagic`, NuGet packages for the library and debug mode, `workflow.yml` with trusted publishing.
-- New GitHub repo (the user creates it), new trusted publishing policies on nuget.org and the Marketplace for this repo and its workflow file, the `NUGET_USER` and `VSCODIUM` secrets, an icon (BitMagic's butterfly with "Oscar64" on it, as the BASIC one has "BASIC").
+- New GitHub repo (the user creates it), new trusted publishing policies on nuget.org, the Marketplace and Open VSX for this repo and its workflow file, the `NUGET_USER` secret, an icon (BitMagic's butterfly with "Oscar64" on it, as the BASIC one has "BASIC").
 - A documentation page set in `BitMagic\BitMagic.Documentation` (follow its `STYLE.md`), like the BASIC section.
 
 ## Decisions to make along the way
