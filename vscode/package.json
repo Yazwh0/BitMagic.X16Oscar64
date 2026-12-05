@@ -31,7 +31,9 @@
     "activationEvents": [
         "onDebugResolve:oscar64",
         "onDebugDynamicConfigurations:oscar64",
-        "onDebugInitialConfigurations"
+        "onDebugInitialConfigurations",
+        "onLanguage:c",
+        "onLanguage:cpp"
     ],
     "contributes": {
         "views": {

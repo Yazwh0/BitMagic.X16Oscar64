@@ -10,6 +10,7 @@ Debug C programs for the Commander X16 in VS Code, at the level of the C source.
 - **Stop on a BRK** at the C line it was on, with the call stack and variables as they were. Continue, and it goes on to the X16's monitor as it would on the machine.
 - **The X16 Screen** tab shows the display and takes your typing, and the **X16 Oscar64 Live** view shows where the program is and its globals while it runs.
 - Compiler errors and warnings go in the Problems view.
+- With the [X16 Reference](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic-x16documentation) installed, **hovers on registers** (`vera.ctrl`, your own register macros, `0x9f25`, `$ffd2` in `__asm`) show their entry in the X16 Programmer's Reference Guide, and `Ctrl+F1` opens it.
 - BitMagic's own views (memory, VERA layers, sprites, palette and the rest) work alongside, as they do for assembler.
 
 ## Getting started
@@ -42,6 +43,24 @@ To debug a `.prg` you've built yourself, point `program` at it. It needs Oscar64
 | `renderOnStop` | Draw the whole screen when stopping, so output shows straight away (default true). |
 | `romFile` | The ROM to use, if not BitMagic's. |
 | `sourceFolder` | Where to find sources when the `.dbj`'s paths don't exist here. |
+
+## Registers and the X16 Reference
+
+With the [X16 Reference](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic-x16documentation) extension installed, hovering over a register in your C shows its entry in the X16 Programmer's Reference Guide, and `Ctrl+F1` opens it beside your code:
+
+```c
+#include <cx16/vera.h>
+#define MY_CTRL (*(volatile char *)0x9f25)
+
+vera.ctrl = 0;          // ctrl in VERA, at $9F25: VERA's CTRL register
+vera.dcborder = 2;      // DC_BORDER, $9F2C
+MY_CTRL = 1;            // your own register macro
+__asm { jsr $ffd2 }     // the kernal's BSOUT (CHROUT)
+```
+
+The extension works out the addresses from the headers: `#define NAME (*(TYPE *)ADDRESS)` macros, and the fields of the struct one points at (`vera` is `VERA` at `$9F20`). It reads Oscar64's own headers, those beside your file and those in `-i=` folders from `bitMagicX16Oscar64.compilerArgs`, so there's no need to build first. Numbers are only looked up when they're I/O (`$9F00` to `$9FFF`) or kernal (`$FE00` to `$FFFF`) addresses.
+
+It only does this in files for the X16: those that include a `cx16/` header, or that a build in the workspace used. Other C you have open is left alone.
 
 ## Commands and settings
 

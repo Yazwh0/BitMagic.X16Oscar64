@@ -7,6 +7,9 @@ import { Compiler } from './compiler';
 import { LiveMonitor } from './live';
 import { ScreenPanel } from './screen';
 import { writeProject } from './template';
+import { HeaderIndex } from './headerIndex';
+import { registerDocs } from './docs';
+import { registerHover } from './hover';
 
 let output: vscode.OutputChannel;
 let compiler: Compiler;
@@ -21,12 +24,14 @@ export function activate(context: vscode.ExtensionContext) {
 
     const live = new LiveMonitor();
     const screen = new ScreenPanel(output);
+    const headers = new HeaderIndex(async file => [...includeArgs(file), ...await compiler.includeFolders()]);
 
     context.subscriptions.push(
         output,
         compiler,
         live,
         screen,
+        registerHover(headers),
         vscode.window.registerWebviewViewProvider(LiveMonitor.viewId, live),
         vscode.debug.registerDebugConfigurationProvider('oscar64', new OscarConfigurationProvider(context)),
         vscode.debug.registerDebugConfigurationProvider('oscar64', new DynamicConfigurationProvider(), vscode.DebugConfigurationProviderTriggerKind.Dynamic),
@@ -36,6 +41,9 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('x16oscar64.showScreen', () => screen.show()),
         vscode.commands.registerCommand('x16oscar64.createProject', createProject),
     );
+
+    // with the X16 Reference installed, Ctrl+F1 on a register opens its entry
+    registerDocs(context, headers);
 }
 
 export function deactivate() {
@@ -68,6 +76,11 @@ async function compileFile(uri: vscode.Uri | undefined) {
     const prg = outputPrg(file.fsPath);
     if (await compiler.compile(file.fsPath, prg, compilerArgs([])))
         vscode.window.setStatusBarMessage(`Oscar64: built ${path.relative(path.dirname(file.fsPath), prg)}`, 5000);
+}
+
+/** The include folders the compilerArgs setting adds (-i=include), as Oscar64 finds them: from the file's folder. */
+function includeArgs(file: string): string[] {
+    return compilerArgs([]).filter(a => a.startsWith('-i=')).map(a => path.resolve(path.dirname(file), a.slice(3)));
 }
 
 /** The setting's compiler arguments, then the launch configuration's. */

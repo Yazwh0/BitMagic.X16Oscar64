@@ -116,6 +116,36 @@ export class Compiler implements vscode.Disposable {
         }
     }
 
+    private includes: { found: number; folders: Promise<string[]> } | undefined;
+
+    /**
+     * Oscar64's include folders, for reading its headers: next to the compiler (bin/../include, as its releases
+     * have it). Found without a word, and kept for half a minute; empty if there's no compiler.
+     */
+    includeFolders(): Promise<string[]> {
+        if (!this.includes || Date.now() - this.includes.found > 30000)
+            this.includes = { found: Date.now(), folders: this.findIncludeFolders() };
+        return this.includes.folders;
+    }
+
+    private async findIncludeFolders(): Promise<string[]> {
+        let exe: string | undefined;
+        const setting = vscode.workspace.getConfiguration('bitMagicX16Oscar64').get<string>('compilerPath', '').trim();
+        if (setting) {
+            exe = fs.existsSync(setting) && fs.statSync(setting).isDirectory()
+                ? [path.join(setting, 'oscar64.exe'), path.join(setting, 'bin', 'oscar64.exe'), path.join(setting, 'oscar64')].find(f => fs.existsSync(f))
+                : setting;
+        } else {
+            exe = await which(process.platform === 'win32' ? 'oscar64.exe' : 'oscar64');
+            if (!exe && fs.existsSync(this.downloadedPath()))
+                exe = this.downloadedPath();
+        }
+        if (!exe)
+            return [];
+        const bin = path.dirname(exe);
+        return [path.join(bin, '..', 'include'), path.join(bin, 'include')].filter(f => fs.existsSync(f));
+    }
+
     private downloadFolder(): string {
         return path.join(this.context.globalStorageUri.fsPath, 'oscar64', oscar64Version);
     }
