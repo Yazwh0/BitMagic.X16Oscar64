@@ -70,7 +70,7 @@ It only does this in files for the X16: those that include a `cx16/` header, or 
 | Run C File on the X16 | The same, without debugging. |
 | Compile C File with Oscar64 | Just compile, with the messages in the Problems view. |
 | Show the X16 Screen | Open the X16 Screen tab. |
-| Create X16 Oscar64 Project | Write a `main.c` and `launch.json` into a folder, to try it on. Also in the Explorer when no folder is open. |
+| Create X16 Oscar64 Project | Write a `main.c` and `launch.json` into a folder, to try it on, and a `cspell.json` with Oscar64's and the X16's words (`dcborder`, `__striped` and the rest) so Code Spell Checker doesn't flag them. Also in the Explorer when no folder is open. |
 
 | Setting | |
 |---|---|
