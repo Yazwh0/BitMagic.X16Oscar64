@@ -1,6 +1,7 @@
 // A starter project: a C program to try the debugger on, and a launch.json. No vscode dependency.
 import * as fs from 'fs';
 import * as path from 'path';
+import { cspellJson, wordList, wordListPath } from './spelling';
 
 export const mainC = `// Hello from Oscar64 on the Commander X16.
 // Set a breakpoint on a line (click left of its number) and press F5.
@@ -62,6 +63,8 @@ export function writeProject(folder: string): { written: string[]; skipped: stri
         ['main.c', mainC],
         [path.join('.vscode', 'launch.json'), launchJson],
         [path.join('.vscode', 'extensions.json'), extensionsJson],
+        ['cspell.json', cspellJson],
+        [path.join(...wordListPath.split('/')), wordList],
     ];
 
     const written: string[] = [];

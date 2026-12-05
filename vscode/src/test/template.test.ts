@@ -9,7 +9,8 @@ test('writes main.c and a launch.json', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'x16oscar64-'));
     const { written, skipped } = writeProject(folder);
 
-    assert.deepEqual(written, ['main.c', path.join('.vscode', 'launch.json'), path.join('.vscode', 'extensions.json')]);
+    assert.deepEqual(written, ['main.c', path.join('.vscode', 'launch.json'), path.join('.vscode', 'extensions.json'),
+        'cspell.json', path.join('.vscode', 'oscar64-words.txt')]);
     assert.deepEqual(skipped, []);
     assert.match(fs.readFileSync(path.join(folder, 'main.c'), 'utf8'), /int main\(void\)/);
     const launch = JSON.parse(fs.readFileSync(path.join(folder, '.vscode', 'launch.json'), 'utf8'));
@@ -25,6 +26,7 @@ test("leaves files that are already there", () => {
 
     const { written, skipped } = writeProject(folder);
     assert.deepEqual(skipped, ['main.c']);
-    assert.deepEqual(written, [path.join('.vscode', 'launch.json'), path.join('.vscode', 'extensions.json')]);
+    assert.deepEqual(written, [path.join('.vscode', 'launch.json'), path.join('.vscode', 'extensions.json'),
+        'cspell.json', path.join('.vscode', 'oscar64-words.txt')]);
     assert.equal(fs.readFileSync(path.join(folder, 'main.c'), 'utf8'), 'mine');
 });
