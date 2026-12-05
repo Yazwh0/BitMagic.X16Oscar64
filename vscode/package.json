@@ -2,7 +2,7 @@
     "name": "bitmagic-x16oscar64",
     "displayName": "BitMagic X16 Oscar64",
     "description": "Debug C on the Commander X16, compiled with Oscar64: breakpoints on C lines, stepping, the call stack, and locals, parameters and globals with their real types. Built on the BitMagic X16 debugger.",
-    "version": "0.1.0",
+    "version": "0.1.3",
     "publisher": "yazwh0",
     "icon": "icon.png",
     "license": "GPL-3.0-or-later",
