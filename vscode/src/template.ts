@@ -47,11 +47,21 @@ export const launchJson = `{
 }
 `;
 
+/** VSCode offers to install these when the project is opened without them: this extension, and the X16 docs. */
+export const extensionsJson = `{
+    "recommendations": [
+        "yazwh0.bitmagic-x16oscar64",
+        "yazwh0.bitmagic-x16documentation"
+    ]
+}
+`;
+
 /** Writes the project's files into a folder, leaving any that are already there. */
 export function writeProject(folder: string): { written: string[]; skipped: string[] } {
     const files: [string, string][] = [
         ['main.c', mainC],
         [path.join('.vscode', 'launch.json'), launchJson],
+        [path.join('.vscode', 'extensions.json'), extensionsJson],
     ];
 
     const written: string[] = [];
