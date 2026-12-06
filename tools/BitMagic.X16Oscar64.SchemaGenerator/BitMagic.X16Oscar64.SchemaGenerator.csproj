@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Writes vscode/oscar64Project.schema.json. See Program.cs. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>BitMagic.X16Oscar64.SchemaGenerator</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BitMagic.X16Oscar64\BitMagic.X16Oscar64.csproj" />
+  </ItemGroup>
+
+</Project>

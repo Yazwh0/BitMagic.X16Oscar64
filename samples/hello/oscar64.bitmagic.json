@@ -1,0 +1,8 @@
+{
+    "debugMode": {
+        "package": "BitMagic.X16Oscar64.Debugger",
+        "settings": {
+            "source": "main.c"
+        }
+    }
+}

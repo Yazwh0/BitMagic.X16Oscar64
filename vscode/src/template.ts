@@ -35,18 +35,28 @@ int main(void)
 }
 `;
 
+/** What to debug, and how, is in oscar64.bitmagic.json: the configuration only names it. */
 export const launchJson = `{
     "version": "0.2.0",
     "configurations": [
         {
             "type": "oscar64",
             "request": "launch",
-            "name": "Debug main.c on the X16",
-            "program": "\${workspaceFolder}/main.c"
+            "name": "Debug on the X16",
+            "project": "\${workspaceFolder}/oscar64.bitmagic.json"
         }
     ]
 }
 `;
+
+/**
+ * An oscar64.bitmagic.json for a program: the Oscar64 debugger (named as a package, so X16D can run the project
+ * without the extension) and the source. Everything else is at its default, and the settings page adds the rest.
+ * @param source the C file with main in it, relative to the project file
+ */
+export function projectFile(source: string): string {
+    return JSON.stringify({ debugMode: { package: 'BitMagic.X16Oscar64.Debugger', settings: { source: source.split(path.sep).join('/') } } }, null, 4) + '\n';
+}
 
 /** VSCode offers to install these when the project is opened without them: this extension, and the X16 docs. */
 export const extensionsJson = `{
@@ -61,6 +71,7 @@ export const extensionsJson = `{
 export function writeProject(folder: string): { written: string[]; skipped: string[] } {
     const files: [string, string][] = [
         ['main.c', mainC],
+        ['oscar64.bitmagic.json', projectFile('main.c')],
         [path.join('.vscode', 'launch.json'), launchJson],
         [path.join('.vscode', 'extensions.json'), extensionsJson],
         ['cspell.json', cspellJson],

@@ -2,7 +2,7 @@
     "name": "bitmagic-x16oscar64",
     "displayName": "BitMagic X16 Oscar64",
     "description": "Debug C on the Commander X16, compiled with Oscar64: breakpoints on C lines, stepping, the call stack, and locals, parameters and globals with their real types. Built on the BitMagic X16 debugger.",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "publisher": "yazwh0",
     "icon": "icon.png",
     "license": "GPL-3.0-or-later",
@@ -33,7 +33,8 @@
         "onDebugDynamicConfigurations:oscar64",
         "onDebugInitialConfigurations",
         "onLanguage:c",
-        "onLanguage:cpp"
+        "onLanguage:cpp",
+        "workspaceContains:**/oscar64.bitmagic.json"
     ],
     "contributes": {
         "views": {
@@ -82,6 +83,44 @@
                 "command": "x16oscar64.createProject",
                 "title": "Create X16 Oscar64 Project",
                 "category": "X16 Oscar64"
+            },
+            {
+                "command": "x16oscar64.openProjectSettings",
+                "title": "Open Project Settings",
+                "category": "X16 Oscar64",
+                "icon": "$(settings-gear)"
+            },
+            {
+                "command": "x16oscar64.openProjectJson",
+                "title": "Open Project Settings as JSON",
+                "category": "X16 Oscar64",
+                "icon": "$(json)"
+            }
+        ],
+        "customEditors": [
+            {
+                "viewType": "x16oscar64.projectEditor",
+                "displayName": "X16 Oscar64 Project Settings",
+                "selector": [
+                    {
+                        "filenamePattern": "**/oscar64.bitmagic.json"
+                    }
+                ],
+                "priority": "default"
+            }
+        ],
+        "languages": [
+            {
+                "id": "jsonc",
+                "filenames": [
+                    "oscar64.bitmagic.json"
+                ]
+            }
+        ],
+        "jsonValidation": [
+            {
+                "fileMatch": "oscar64.bitmagic.json",
+                "url": "./oscar64Project.schema.json"
             }
         ],
         "viewsWelcome": [
@@ -92,6 +131,25 @@
             }
         ],
         "menus": {
+            "editor/title": [
+                {
+                    "command": "x16oscar64.openProjectJson",
+                    "group": "navigation",
+                    "when": "activeCustomEditorId == x16oscar64.projectEditor"
+                },
+                {
+                    "command": "x16oscar64.openProjectSettings",
+                    "group": "navigation",
+                    "when": "resourceFilename == oscar64.bitmagic.json && !activeCustomEditorId"
+                }
+            ],
+            "explorer/context": [
+                {
+                    "command": "x16oscar64.openProjectSettings",
+                    "group": "navigation",
+                    "when": "resourceFilename == oscar64.bitmagic.json"
+                }
+            ],
             "editor/title/run": [
                 {
                     "command": "x16oscar64.debugFile",
@@ -116,6 +174,10 @@
                 {
                     "command": "x16oscar64.compileFile",
                     "when": "resourceExtname == .c"
+                },
+                {
+                    "command": "x16oscar64.openProjectJson",
+                    "when": "activeCustomEditorId == x16oscar64.projectEditor"
                 }
             ]
         },
@@ -133,7 +195,7 @@
                         "type": "string"
                     },
                     "default": [],
-                    "description": "Extra arguments for Oscar64, eg [\"-i=include\", \"-dDEBUG\"]. -tm=x16, -g and -n are always passed, and -O0 unless an -O option is given here."
+                    "description": "Extra arguments for Oscar64, eg [\"-i=include\", \"-dDEBUG\"]. -tm=x16, -g and -n are always passed, and -O0 unless an -O option is given here. For programs without an oscar64.bitmagic.json: a project's own compilerArgs are used instead."
                 },
                 "bitMagicX16Oscar64.showRunButtons": {
                     "type": "boolean",
@@ -161,13 +223,10 @@
                 ],
                 "configurationAttributes": {
                     "launch": {
-                        "required": [
-                            "program"
-                        ],
                         "properties": {
                             "program": {
                                 "type": "string",
-                                "description": "The C file to compile and debug, or a .prg Oscar64 built with -g (with its .dbj next to it).",
+                                "description": "The C file to compile and debug, or a .prg Oscar64 built with -g (with its .dbj next to it). The project's source if not given.",
                                 "default": "${file}"
                             },
                             "compile": {
@@ -180,7 +239,7 @@
                                 "items": {
                                     "type": "string"
                                 },
-                                "description": "Extra arguments for Oscar64, added to the bitMagicX16Oscar64.compilerArgs setting."
+                                "description": "Extra arguments for Oscar64, added to the project's compilerArgs (or, without a project, the bitMagicX16Oscar64.compilerArgs setting)."
                             },
                             "outputFolder": {
                                 "type": "string",
@@ -188,7 +247,7 @@
                             },
                             "project": {
                                 "type": "string",
-                                "description": "A BitMagic project.json to take everything else from: ROM, SD card, window and so on. Its debugMode is set from this configuration."
+                                "description": "The project: an oscar64.bitmagic.json, whose settings this configuration's override, or a BitMagic project.json to take the machine from (ROM, SD card, window and so on). If not given, the oscar64.bitmagic.json in the program's folder or one above is used."
                             },
                             "stopOnEntry": {
                                 "type": "boolean",
@@ -280,7 +339,7 @@
     },
     "scripts": {
         "vscode:prepublish": "npm run compile && npm run debugmode",
-        "compile": "tsc -p ./",
+        "compile": "tsc -p ./ && tsc -p ./tsconfig.webview.json && node scripts/build-webview.js",
         "watch": "tsc -watch -p ./",
         "debugmode": "node scripts/copy-debugmode.js",
         "test": "node --test \"out/test/*.test.js\"",
@@ -289,6 +348,11 @@
     "devDependencies": {
         "@types/node": "^20.0.0",
         "@types/vscode": "^1.95.0",
+        "@vscode/codicons": "^0.0.46-24",
+        "esbuild": "^0.28.2",
         "typescript": "^5.6.0"
+    },
+    "dependencies": {
+        "jsonc-parser": "^3.3.1"
     }
 }
