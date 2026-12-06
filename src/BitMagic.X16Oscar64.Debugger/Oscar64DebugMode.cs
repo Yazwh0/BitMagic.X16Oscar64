@@ -3,6 +3,7 @@ using BitMagic.X16Debugger.Modes;
 using BitMagic.X16Emulator;
 using BitMagic.X16Oscar64.Expressions;
 using BitMagic.X16Oscar64.Memory;
+using BitMagic.X16Oscar64.Settings;
 using BitMagic.X16Oscar64.Values;
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
 using Newtonsoft.Json.Linq;
@@ -87,10 +88,10 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
         _settings = settings?.ToObject<OscarSettings>() ?? new OscarSettings();
         _stopOnEntry = _settings.StopOnEntry;
 
-        if (string.IsNullOrWhiteSpace(_settings.Program))
-            throw new Exception("No program given: set 'program' to the .prg Oscar64 built (with -g).");
+        var program = _settings.ProgramFile()
+            ?? throw new Exception("No program given: set 'source' to the C file, or 'program' to the .prg Oscar64 built (with -g).");
 
-        var prgPath = Path.GetFullPath(_settings.Program, host.BasePath);
+        var prgPath = Path.GetFullPath(program, host.BasePath);
         if (!File.Exists(prgPath))
             throw new Exception($"Program '{prgPath}' not found.");
         var dbjPath = string.IsNullOrWhiteSpace(_settings.Dbj) ? Path.ChangeExtension(prgPath, ".dbj") : Path.GetFullPath(_settings.Dbj, host.BasePath);

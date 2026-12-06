@@ -4,8 +4,8 @@
         {
             "type": "oscar64",
             "request": "launch",
-            "name": "Debug main.c on the X16",
-            "program": "${workspaceFolder}/main.c"
+            "name": "Debug on the X16",
+            "project": "${workspaceFolder}/oscar64.bitmagic.json"
         }
     ]
 }

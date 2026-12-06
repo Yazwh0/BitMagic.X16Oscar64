@@ -72,25 +72,23 @@ It writes these files:
 | File | What it is |
 | ---- | ---------- |
 | `main.c` | A small program with a struct array, a function and a loop, to try breakpoints, stepping and the *Variables* pane on. |
-| `.vscode/launch.json` | A launch configuration that compiles and debugs `main.c`. |
+| `oscar64.bitmagic.json` | The [project file](/oscar64/settings#the-project-file): builds and debugs `main.c`. It opens in a settings page, where you add the SD card's files, compiler arguments and the rest. |
+| `.vscode/launch.json` | A launch configuration that debugs the project. |
 | `.vscode/extensions.json` | Recommends this extension and the [X16 Reference](/reference/), so VSCode offers them when someone opens the project without them. |
 | `cspell.json` and `.vscode/oscar64-words.txt` | Oscar64's and the X16's words (`dcborder`, `__striped`, `VSPRMODE` and the rest) for [Code Spell Checker](https://marketplace.visualstudio.com/items?itemName=streetsidesoftware.code-spell-checker), so it doesn't flag them. Add your own words to the list, or let its *Add to dictionary* quick fix do it. |
 
 Files that are already there are left alone, and you're told which. Open `main.c`, set a breakpoint and press `F5`.
 
-The `launch.json` is the simplest there is:
+The project file is as small as it can be, as settings at their default stay out of it:
 
 ```json
 {
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "type": "oscar64",
-            "request": "launch",
-            "name": "Debug main.c on the X16",
-            "program": "${workspaceFolder}/main.c"
+    "debugMode": {
+        "package": "BitMagic.X16Oscar64.Debugger",
+        "settings": {
+            "source": "main.c"
         }
-    ]
+    }
 }
 ```
 
@@ -121,6 +119,6 @@ A few things to know:
 ## Find out more
 
 - [Debugging](/oscar64/debugging): breakpoints, stepping, the call stack, variables and watches, and what Oscar64 does that you'll notice.
-- [Settings](/oscar64/settings): the `launch.json` settings, the extension's own, and debugging a `.prg` you've built yourself.
+- [Settings](/oscar64/settings): the project file, the `launch.json` settings, the extension's own, and debugging a `.prg` you've built yourself.
 
 Only native code can be debugged. Bytecode (`-bc`) runs, but the debugger can't follow it; it tells you which functions are bytecode when you start.

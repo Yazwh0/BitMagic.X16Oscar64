@@ -3,7 +3,8 @@
 import * as path from 'path';
 
 export interface OscarLaunchConfiguration {
-    program: string;
+    /** The .c or .prg; the project file's source if not given. */
+    program?: string;
     compile?: boolean;
     compilerArgs?: string[];
     outputFolder?: string;
@@ -18,7 +19,7 @@ export interface OscarLaunchConfiguration {
 
 /** The settings the debug mode reads, see OscarSettings.cs. */
 export interface DebugModeSettings {
-    program: string;
+    program?: string;
     run: boolean;
     stopOnEntry: boolean;
     onProgramEnd: string;

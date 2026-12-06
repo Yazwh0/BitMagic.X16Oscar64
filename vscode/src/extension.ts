@@ -2,11 +2,13 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
-import { OscarLaunchConfiguration, bitMagicConfiguration, buildProject, debugModeAssembly, isSource, outputPrg, parseJsonWithComments } from './launch';
+import { OscarLaunchConfiguration, bitMagicConfiguration, buildProject, debugModeAssembly, isSource, outputPrg } from './launch';
+import { ProjectFile, SettingDefaults, findProjectFile, includeFolders, projectFileName, readProjectFile, resolveConfiguration } from './projectFile';
+import { registerProjectEditor } from './projectEditor/projectEditor';
 import { Compiler } from './compiler';
 import { LiveMonitor } from './live';
 import { ScreenPanel } from './screen';
-import { writeProject } from './template';
+import { projectFile, writeProject } from './template';
 import { HeaderIndex } from './headerIndex';
 import { registerDocs } from './docs';
 import { registerHover } from './hover';
@@ -40,6 +42,15 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('x16oscar64.compileFile', (uri?: vscode.Uri) => compileFile(uri)),
         vscode.commands.registerCommand('x16oscar64.showScreen', () => screen.show()),
         vscode.commands.registerCommand('x16oscar64.createProject', createProject),
+        registerProjectEditor(context, {
+            viewType: 'x16oscar64.projectEditor',
+            fileName: projectFileName,
+            schema: 'oscar64Project.schema.json',
+            title: 'Oscar64 Project Settings',
+            openSettingsCommand: 'x16oscar64.openProjectSettings',
+            openJsonCommand: 'x16oscar64.openProjectJson',
+            createProject: createProjectFile,
+        }),
     );
 
     // with the X16 Reference installed, Ctrl+F1 on a register opens its entry
@@ -73,19 +84,66 @@ async function compileFile(uri: vscode.Uri | undefined) {
         return;
 
     await vscode.workspace.saveAll(false);
-    const prg = outputPrg(file.fsPath);
-    if (await compiler.compile(file.fsPath, prg, compilerArgs([])))
+    const settings = resolveConfiguration({ program: file.fsPath }, projectFor(file.fsPath), settingDefaults(), p => p);
+    const prg = outputPrg(file.fsPath, settings.outputFolder);
+    if (await compiler.compile(file.fsPath, prg, settings.compilerArgs ?? []))
         vscode.window.setStatusBarMessage(`Oscar64: built ${path.relative(path.dirname(file.fsPath), prg)}`, 5000);
 }
 
-/** The include folders the compilerArgs setting adds (-i=include), as Oscar64 finds them: from the file's folder. */
+/** The include folders a file's compiler arguments add (-i=include): its project's, or the setting's. */
 function includeArgs(file: string): string[] {
-    return compilerArgs([]).filter(a => a.startsWith('-i=')).map(a => path.resolve(path.dirname(file), a.slice(3)));
+    const settings = resolveConfiguration({ program: file }, projectFor(file), settingDefaults(), p => p);
+    return includeFolders(settings.compilerArgs ?? [], path.dirname(file));
 }
 
-/** The setting's compiler arguments, then the launch configuration's. */
-function compilerArgs(fromConfig: string[] | undefined): string[] {
-    return [...vscode.workspace.getConfiguration('bitMagicX16Oscar64').get<string[]>('compilerArgs', []), ...(fromConfig ?? [])];
+/** The VSCode settings, for a launch without a project file. */
+function settingDefaults(): SettingDefaults {
+    return { compilerArgs: vscode.workspace.getConfiguration('bitMagicX16Oscar64').get<string[]>('compilerArgs', []) };
+}
+
+/** The oscar64.bitmagic.json a file is in: in its folder or one above, within its workspace folder. */
+function projectFor(file: string): ProjectFile | undefined {
+    const root = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath;
+    const found = findProjectFile(path.dirname(file), root);
+    if (!found)
+        return undefined;
+    try {
+        return readProjectFile(found);
+    } catch (e: any) {
+        output.appendLine(`Couldn't read ${found}: ${e.message}`);
+        return undefined;
+    }
+}
+
+/**
+ * Offers to create an oscar64.bitmagic.json in the workspace folder, for the C file that's open (or main.c, or the
+ * only .c there is). Returns it if it was made.
+ */
+async function createProjectFile(): Promise<vscode.Uri | undefined> {
+    const active = vscode.window.activeTextEditor?.document.uri;
+    const folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+        vscode.window.showInformationMessage(`Open a folder to create a ${projectFileName} in.`);
+        return undefined;
+    }
+
+    let source = active && isSource(active.fsPath) ? path.relative(folder.uri.fsPath, active.fsPath) : undefined;
+    if (!source) {
+        const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{c,cpp,cc}'), '**/{node_modules,build}/**', 50);
+        const main = found.find(f => path.basename(f.fsPath).toLowerCase() === 'main.c');
+        const only = found.length === 1 ? found[0] : undefined;
+        source = (main ?? only) ? path.relative(folder.uri.fsPath, (main ?? only)!.fsPath) : 'main.c';
+    }
+
+    const create = 'Create';
+    const answer = await vscode.window.showInformationMessage(
+        `There's no ${projectFileName} in the workspace. Create one in ${folder.name}, for ${source}?`, create);
+    if (answer !== create)
+        return undefined;
+
+    const file = vscode.Uri.joinPath(folder.uri, projectFileName);
+    await vscode.workspace.fs.writeFile(file, Buffer.from(projectFile(source)));
+    return file;
 }
 
 /** Writes a starter project into a folder the user picks, then opens it. */
@@ -120,36 +178,69 @@ class OscarConfigurationProvider implements vscode.DebugConfigurationProvider {
     constructor(private readonly context: vscode.ExtensionContext) {
     }
 
-    resolveDebugConfiguration(_folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): vscode.DebugConfiguration | undefined {
-        // F5 with no launch.json, from a C file: debug it
+    resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): vscode.DebugConfiguration | undefined {
+        // F5 with no launch.json: the C file that's open (with its project file, if it has one), or the workspace's
+        // project
         if (!config.type && !config.request && !config.name) {
             const editor = vscode.window.activeTextEditor;
-            if (!editor || !isSource(editor.document.fileName))
-                return config;
-            return { type: 'oscar64', request: 'launch', name: 'Debug C on the X16', program: editor.document.fileName };
+            if (editor && isSource(editor.document.fileName))
+                return { type: 'oscar64', request: 'launch', name: 'Debug C on the X16', program: editor.document.fileName };
+
+            const root = folder?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+            const project = root ? path.join(root, projectFileName) : undefined;
+            if (project && fs.existsSync(project))
+                return { type: 'oscar64', request: 'launch', name: 'Debug C on the X16', project };
+            return config;
         }
         return config;
     }
 
     async resolveDebugConfigurationWithSubstitutedVariables(folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): Promise<vscode.DebugConfiguration | undefined> {
-        const oscar = config as vscode.DebugConfiguration & OscarLaunchConfiguration;
+        const launch = config as vscode.DebugConfiguration & OscarLaunchConfiguration;
 
-        if (!oscar.program || !fs.existsSync(oscar.program)) {
-            vscode.window.showErrorMessage(`X16 Oscar64: the program '${oscar.program ?? ''}' doesn't exist.`);
+        const workspaceFolder = folder?.uri.fsPath
+            ?? (launch.program ? path.dirname(launch.program) : launch.project ? path.dirname(launch.project) : undefined);
+        if (!workspaceFolder) {
+            vscode.window.showErrorMessage(`X16 Oscar64: there's nothing to debug. Give the launch configuration a program, or a project (an ${projectFileName}).`);
             return undefined;
         }
-
-        const workspaceFolder = folder?.uri.fsPath ?? path.dirname(oscar.program);
         const resolve = (p: string) => path.isAbsolute(p) ? p : path.join(workspaceFolder, p);
-        const program = resolve(oscar.program);
+
+        // the project: the one the configuration names (an oscar64.bitmagic.json, or a BitMagic project.json for the
+        // machine only), or the program's oscar64.bitmagic.json
+        const projectPath = launch.project
+            ? resolve(launch.project)
+            : findProjectFile(launch.program ? path.dirname(resolve(launch.program)) : workspaceFolder, folder?.uri.fsPath);
+        let project: ProjectFile | undefined;
+        if (projectPath) {
+            try {
+                project = readProjectFile(projectPath);
+            } catch (e: any) {
+                vscode.window.showErrorMessage(`X16 Oscar64: couldn't read '${projectPath}': ${e.message}`);
+                return undefined;
+            }
+        }
+
+        const oscar = resolveConfiguration(launch, project, settingDefaults(), resolve);
+        if (!oscar.program) {
+            vscode.window.showErrorMessage(project
+                ? `X16 Oscar64: '${project.file}' doesn't say what to debug: set debugMode.settings.source to the C file.`
+                : 'X16 Oscar64: the launch configuration has no program.');
+            return undefined;
+        }
+        if (!fs.existsSync(oscar.program)) {
+            vscode.window.showErrorMessage(`X16 Oscar64: the program '${oscar.program}' doesn't exist.`);
+            return undefined;
+        }
+        const program = oscar.program;
 
         // C is compiled first; a .prg is used as it is, with its .dbj
         let prg = program;
         if (isSource(program)) {
-            prg = outputPrg(program, oscar.outputFolder ? resolve(oscar.outputFolder) : undefined);
+            prg = outputPrg(program, oscar.outputFolder);
             if (oscar.compile !== false) {
                 await vscode.workspace.saveAll(false);
-                if (!await compiler.compile(program, prg, compilerArgs(oscar.compilerArgs)))
+                if (!await compiler.compile(program, prg, oscar.compilerArgs ?? []))
                     return undefined;
             } else if (!fs.existsSync(prg)) {
                 vscode.window.showErrorMessage(`X16 Oscar64: there's no '${prg}' and compile is false.`);
@@ -169,34 +260,14 @@ class OscarConfigurationProvider implements vscode.DebugConfigurationProvider {
             return undefined;
         }
 
-        let baseProject: any;
-        let projectFolder: string | undefined;
-        if (oscar.project) {
-            const projectPath = resolve(oscar.project);
-            try {
-                baseProject = parseJsonWithComments(fs.readFileSync(projectPath, 'utf8'));
-                projectFolder = path.dirname(projectPath);
-            } catch (e: any) {
-                vscode.window.showErrorMessage(`X16 Oscar64: couldn't read '${projectPath}': ${e.message}`);
-                return undefined;
-            }
-        }
-
-        const project = buildProject(
-            {
-                ...oscar,
-                program,
-                romFile: oscar.romFile ? resolve(oscar.romFile) : undefined,
-                sourceFolder: oscar.sourceFolder ? resolve(oscar.sourceFolder) : undefined,
-            },
-            prg, assembly, baseProject, projectFolder);
+        const x16Project = buildProject(oscar, prg, assembly, project?.project, project?.folder);
 
         // the project goes in the extension's storage, named for the program so each has its own
         const storage = (this.context.storageUri ?? this.context.globalStorageUri).fsPath;
         fs.mkdirSync(storage, { recursive: true });
         const hash = crypto.createHash('sha1').update(path.resolve(program).toLowerCase()).digest('hex').slice(0, 12);
         const projectFile = path.join(storage, `${path.basename(program, path.extname(program))}-${hash}.json`);
-        fs.writeFileSync(projectFile, JSON.stringify(project, null, 4));
+        fs.writeFileSync(projectFile, JSON.stringify(x16Project, null, 4));
 
         output.appendLine(`Debugging ${prg} (project ${projectFile})`);
 

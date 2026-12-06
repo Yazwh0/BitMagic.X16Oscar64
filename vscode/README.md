@@ -21,22 +21,42 @@ The extension compiles with `-tm=x16 -g -n -O0` into a `build` folder next to th
 
 To debug a `.prg` you've built yourself, point `program` at it. It needs Oscar64's `-g`, which writes the `.dbj` debug information next to it.
 
+### The project file
+
+A project's settings go in `oscar64.bitmagic.json`, next to its main C file, which opens in a settings page: what to build (`source`, `compilerArgs`), how to debug it (`stopOnEntry` and the rest below), and the X16 it runs on (the SD card's files, what memory starts as, the ROM). It's a BitMagic project file with the Oscar64 settings in `debugMode.settings`:
+
+```json
+{
+    "debugMode": {
+        "package": "BitMagic.X16Oscar64.Debugger",
+        "settings": { "source": "main.c", "compilerArgs": ["-i=include"] }
+    },
+    "sdCardFiles": [ { "source": "data/*.bin" } ]
+}
+```
+
+*Create X16 Oscar64 Project* writes one, and *Open Project Settings* offers to in a folder without one. With a project file, its `compilerArgs` are used instead of the `compilerArgs` setting, so the project builds the same anywhere.
+
+### launch.json
+
+With a project file, a configuration only needs to name it; its own settings win over the project's:
+
 ```json
 {
     "type": "oscar64",
     "request": "launch",
-    "name": "Debug C on the X16",
-    "program": "${workspaceFolder}/main.c"
+    "name": "Debug on the X16",
+    "project": "${workspaceFolder}/oscar64.bitmagic.json"
 }
 ```
 
 | Option | |
 |---|---|
-| `program` | The C file to compile, or a `.prg` with its `.dbj`. |
+| `program` | The C file to compile, or a `.prg` with its `.dbj`. The project's `source` if not given. |
+| `project` | An `oscar64.bitmagic.json`, or a BitMagic `project.json` to take only the ROM, SD card and so on from. The `oscar64.bitmagic.json` in the program's folder or one above if not given. |
 | `compile` | Compile first (default true). |
-| `compilerArgs` | Extra Oscar64 arguments, added to the `bitMagicX16Oscar64.compilerArgs` setting. An `-O` option replaces `-O0`. |
+| `compilerArgs` | Extra Oscar64 arguments, after the project's (or the `bitMagicX16Oscar64.compilerArgs` setting's). An `-O` option replaces `-O0`. |
 | `outputFolder` | Where the `.prg` and `.dbj` go; `build` next to the program by default. |
-| `project` | A BitMagic `project.json` to take the ROM, SD card and so on from. |
 | `stopOnEntry` | Stop on `main`'s first line. |
 | `run` | Load the program at BASIC's READY and RUN it (default true). |
 | `onProgramEnd` | `ready` (default) or `terminate` when `main` returns. |
@@ -70,7 +90,9 @@ It only does this in files for the X16: those that include a `cx16/` header, or 
 | Run C File on the X16 | The same, without debugging. |
 | Compile C File with Oscar64 | Just compile, with the messages in the Problems view. |
 | Show the X16 Screen | Open the X16 Screen tab. |
-| Create X16 Oscar64 Project | Write a `main.c` and `launch.json` into a folder, to try it on, and a `cspell.json` with Oscar64's and the X16's words (`dcborder`, `__striped` and the rest) so Code Spell Checker doesn't flag them. Also in the Explorer when no folder is open. |
+| Create X16 Oscar64 Project | Write a `main.c`, its `oscar64.bitmagic.json` and a `launch.json` into a folder, to try it on, and a `cspell.json` with Oscar64's and the X16's words (`dcborder`, `__striped` and the rest) so Code Spell Checker doesn't flag them. Also in the Explorer when no folder is open. |
+| Open Project Settings | Open the project's `oscar64.bitmagic.json` in its settings page, offering to create one if there isn't one. Also in the Explorer's menu on the file, and at the top of it when it's open as JSON. |
+| Open Project Settings as JSON | Open the project file as text, from its settings page. |
 
 | Setting | |
 |---|---|
