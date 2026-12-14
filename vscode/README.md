@@ -8,7 +8,7 @@ Debug C programs for the Commander X16 in VS Code, at the level of the C source.
 - **Variables** with their real types: integers signed or not, floats, bools, enums by name, pointers (expand to what they point at), arrays (paged), structs. Locals in scope at the line, parameters, the function's statics, and globals. Change them while stopped.
 - **Watches and hovers** take C expressions: `p->next->x`, `a[i] * 2`, `*(unsigned int *)&l`, `sizeof(struct Point)`, casts and arithmetic with Oscar64's 16 bit `int`.
 - **Stop on a BRK** at the C line it was on, with the call stack and variables as they were. Continue, and it goes on to the X16's monitor as it would on the machine.
-- **The X16 Screen** tab shows the display and takes your typing, and the **X16 Oscar64 Live** view shows where the program is and its globals while it runs.
+- **The X16 Screen** tab shows the display and takes your typing, at whatever size suits (fit the tab, or 1x to 3x), and the **X16 Oscar64 Live** view shows where the program is and its globals while it runs.
 - Compiler errors and warnings go in the Problems view.
 - With the [X16 Reference](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic-x16documentation) installed, **hovers on registers** (`vera.ctrl`, your own register macros, `0x9f25`, `$ffd2` in `__asm`) show their entry in the X16 Programmer's Reference Guide, and `Ctrl+F1` opens it.
 - BitMagic's own views (memory, VERA layers, sprites, palette and the rest) work alongside, as they do for assembler.
@@ -100,6 +100,7 @@ It only does this in files for the X16: those that include a `cx16/` header, or 
 | `bitMagicX16Oscar64.compilerArgs` | Oscar64 arguments for every build, eg `["-i=include"]`. |
 | `bitMagicX16Oscar64.showRunButtons` | Show the Debug and Run buttons in the editor title for C files (default true). |
 | `bitMagicX16Oscar64.openScreen` | Open the X16 Screen tab when a program starts debugging (default true). |
+| `bitMagicX16Oscar64.screenScale` | How big the X16 Screen tab draws the display: `fit` the tab (default), or `1`, `2` or `3` times 640x480. Also the Scale dropdown in the tab. |
 | `bitMagicX16Oscar64.debugModePath` | A debugger build to use instead of the extension's, for working on the debugger. |
 
 ## Good to know
