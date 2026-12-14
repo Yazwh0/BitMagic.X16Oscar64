@@ -207,6 +207,13 @@
                     "default": true,
                     "description": "Open the X16 Screen tab, which shows the display and takes typing, when a program starts debugging."
                 },
+                "bitMagicX16Oscar64.screenScale": {
+                    "type": "string",
+                    "enum": ["fit", "1", "2", "3"],
+                    "enumDescriptions": ["As big as the tab, keeping the shape", "640x480, the X16's own size", "Twice the size, 1280x960", "Three times the size, 1920x1440"],
+                    "default": "fit",
+                    "description": "How big the X16 Screen tab draws the display. Also set with the Scale dropdown in the tab's toolbar; the fixed sizes scroll if the tab is smaller."
+                },
                 "bitMagicX16Oscar64.debugModePath": {
                     "type": "string",
                     "default": "",

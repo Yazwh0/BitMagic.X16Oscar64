@@ -7,6 +7,13 @@ import { x16Key } from './keys';
 
 const framesPerSecond = 20;
 const pausedEvery = 10;     // while paused, a frame every this many ticks (2 a second), in case the screen changes anyway
+const scales = ['fit', '1', '2', '3'];
+const scaleSetting = 'screenScale';
+
+function screenScale(): string {
+    const scale = vscode.workspace.getConfiguration('bitMagicX16Oscar64').get<string>(scaleSetting, 'fit');
+    return scales.includes(scale) ? scale : 'fit';
+}
 
 export class ScreenPanel implements vscode.Disposable {
     private panel?: vscode.WebviewPanel;
@@ -27,6 +34,10 @@ export class ScreenPanel implements vscode.Disposable {
             vscode.debug.onDidChangeActiveDebugSession(() => this.refresh()),
             vscode.debug.onDidChangeActiveStackItem(() => this.refresh()),
             vscode.debug.onDidTerminateDebugSession(() => this.refresh()),
+            vscode.workspace.onDidChangeConfiguration(e => {
+                if (e.affectsConfiguration('bitMagicX16Oscar64.' + scaleSetting))
+                    this.panel?.webview.postMessage({ type: 'scale', scale: screenScale() });
+            }),
         );
     }
 
@@ -124,6 +135,11 @@ export class ScreenPanel implements vscode.Disposable {
     }
 
     private onMessage(message: any) {
+        if (message?.type === 'scale' && scales.includes(message.scale)) {
+            vscode.workspace.getConfiguration('bitMagicX16Oscar64').update(scaleSetting, message.scale, vscode.ConfigurationTarget.Global);
+            return;
+        }
+
         if (message?.type !== 'key')
             return;
 
@@ -153,14 +169,19 @@ export class ScreenPanel implements vscode.Disposable {
     #dot { width: 9px; height: 9px; border-radius: 50%; background: var(--vscode-disabledForeground); }
     #state.running #dot { background: var(--vscode-debugIcon-startForeground, #89d185); }
     #state.paused #dot { background: var(--vscode-debugIcon-pauseForeground, #cca700); }
-    #screen { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; outline: none; padding: 8px; }
-    #screen img { max-width: 100%; max-height: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background: #000; }
+    #toolbar select { margin-left: auto; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
+        border: 1px solid var(--vscode-dropdown-border, transparent); font: inherit; padding: 1px 4px; }
+    #screen { flex: 1; min-height: 0; display: flex; overflow: auto; outline: none; padding: 8px; }
+    #screen img { flex: none; margin: auto; image-rendering: pixelated; background: #000; }
     #screen:focus img { outline: 1px solid var(--vscode-focusBorder); }
     #status { padding: 2px 8px 6px; }
 </style>
 </head>
 <body>
-<div id="toolbar"><div id="state"><span id="dot"></span><span id="stateText">Not debugging</span></div></div>
+<div id="toolbar"><div id="state"><span id="dot"></span><span id="stateText">Not debugging</span></div>
+    <select id="scale" title="Screen size">
+        <option value="fit">Fit</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option>
+    </select></div>
 <div id="screen" tabindex="0"><img id="image" alt="X16 screen"></div>
 <div id="status">No program is being debugged.</div>
 <script nonce="${nonce}">
@@ -170,7 +191,23 @@ export class ScreenPanel implements vscode.Disposable {
     const status = document.getElementById('status');
     const stateBox = document.getElementById('state');
     const stateText = document.getElementById('stateText');
+    const scaleBox = document.getElementById('scale');
     const held = new Set();
+    let scale = '${screenScale()}';
+
+    // Fit: as big as the tab allows, keeping the shape; otherwise a whole number of pixels for each of the X16's
+    function layout() {
+        const w = image.naturalWidth || 640, h = image.naturalHeight || 480;
+        const s = scale === 'fit' ? Math.max(0.1, Math.min((screen.clientWidth - 16) / w, (screen.clientHeight - 16) / h)) : Number(scale);
+        image.style.width = Math.floor(w * s) + 'px';
+        image.style.height = Math.floor(h * s) + 'px';
+    }
+
+    scaleBox.value = scale;
+    scaleBox.addEventListener('change', () => { scale = scaleBox.value; layout(); vscode.postMessage({ type: 'scale', scale }); });
+    image.addEventListener('load', layout);
+    new ResizeObserver(layout).observe(screen);
+    layout();
     let state = 'none';
 
     const labels = { running: 'Running', paused: 'Paused', none: 'Not debugging' };
@@ -202,6 +239,10 @@ export class ScreenPanel implements vscode.Disposable {
         const m = e.data;
         if (m.type === 'frame') {
             image.src = 'data:image/png;base64,' + m.png;
+        } else if (m.type === 'scale') {
+            scale = m.scale;
+            scaleBox.value = scale;
+            layout();
         } else if (m.type === 'state') {
             state = m.state;
             showStatus();
