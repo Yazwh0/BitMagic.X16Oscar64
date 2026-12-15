@@ -2,7 +2,7 @@
     "name": "bitmagic-x16oscar64",
     "displayName": "BitMagic X16 Oscar64",
     "description": "Debug C on the Commander X16, compiled with Oscar64: breakpoints on C lines, stepping, the call stack, and locals, parameters and globals with their real types. Built on the BitMagic X16 debugger.",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "publisher": "yazwh0",
     "icon": "icon.png",
     "license": "GPL-3.0-or-later",
@@ -209,8 +209,18 @@
                 },
                 "bitMagicX16Oscar64.screenScale": {
                     "type": "string",
-                    "enum": ["fit", "1", "2", "3"],
-                    "enumDescriptions": ["As big as the tab, keeping the shape", "640x480, the X16's own size", "Twice the size, 1280x960", "Three times the size, 1920x1440"],
+                    "enum": [
+                        "fit",
+                        "1",
+                        "2",
+                        "3"
+                    ],
+                    "enumDescriptions": [
+                        "As big as the tab, keeping the shape",
+                        "640x480, the X16's own size",
+                        "Twice the size, 1280x960",
+                        "Three times the size, 1920x1440"
+                    ],
                     "default": "fit",
                     "description": "How big the X16 Screen tab draws the display. Also set with the Scale dropdown in the tab's toolbar; the fixed sizes scroll if the tab is smaller."
                 },
