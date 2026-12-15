@@ -14,10 +14,13 @@ public sealed class OscarSettings
     public const string DebuggingCategory = "Debugging";
 
     [Category(BuildCategory)]
-    [Description("The C file to compile: the one with main in it. Relative to the project's folder.")]
+    [Description("The C file to compile: the one with main in it. Relative to the project's folder. For several programs, use programs instead.")]
     [EditorHint(EditorKind.File, Filter = ["c", "cpp"])]
-    [SchemaRequired]
     public string? Source { get; set; }
+
+    [Category(BuildCategory)]
+    [Description("Several programs to build and debug in one session, eg a menu and the game it loads. Each is put on the SD card, and whichever is loaded is the one debugged. Use this or source.")]
+    public ProgramSettings[] Programs { get; set; } = [];
 
     [Category(BuildCategory)]
     [Description("Where the .prg and its .dbj go. A build folder next to the source if not given.")]
@@ -72,13 +75,42 @@ public sealed class OscarSettings
         if (!string.IsNullOrWhiteSpace(Program))
             return Program;
 
-        if (string.IsNullOrWhiteSpace(Source))
-            return null;
+        return string.IsNullOrWhiteSpace(Source) ? null : BuiltPrg(Source);
+    }
 
+    /// <summary>What building a C file makes: <c>&lt;stem&gt;.prg</c> in <see cref="OutputFolder"/>, or a build folder next to it.</summary>
+    private string BuiltPrg(string source)
+    {
         var folder = string.IsNullOrWhiteSpace(OutputFolder)
-            ? Path.Combine(Path.GetDirectoryName(Source) ?? "", "build")
+            ? Path.Combine(Path.GetDirectoryName(source) ?? "", "build")
             : OutputFolder;
 
-        return Path.Combine(folder, Path.GetFileNameWithoutExtension(Source) + ".prg");
+        return Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + ".prg");
     }
+
+    /// <summary>
+    /// The programs to debug: each of <see cref="Programs"/>, or the one <see cref="ProgramFile"/> gives. Empty if
+    /// there are none.
+    /// </summary>
+    public IReadOnlyList<ProgramFiles> ProgramList()
+    {
+        if (Programs.Length == 0)
+            return ProgramFile() is { } prg ? [new ProgramFiles(SdCardName(null, prg), prg, string.IsNullOrWhiteSpace(Dbj) ? null : Dbj)] : [];
+
+        var list = new List<ProgramFiles>();
+        foreach (var p in Programs)
+        {
+            var prg = !string.IsNullOrWhiteSpace(p.Program) ? p.Program
+                : !string.IsNullOrWhiteSpace(p.Filename) ? BuiltPrg(p.Filename)
+                : throw new Exception("Each of programs needs its filename: the C file with main in it.");
+            list.Add(new ProgramFiles(SdCardName(p.OutputFilename, prg), prg, null));
+        }
+        return list;
+    }
+
+    /// <summary>A program's path on the SD card: its outputFilename, or its .prg's name in capitals; without a leading '/'.</summary>
+    public static string SdCardName(string? outputFilename, string prg) =>
+        string.IsNullOrWhiteSpace(outputFilename)
+            ? Path.GetFileName(prg).ToUpperInvariant()
+            : outputFilename.Replace('\\', '/').TrimStart('/');
 }

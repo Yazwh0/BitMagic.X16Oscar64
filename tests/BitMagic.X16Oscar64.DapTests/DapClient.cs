@@ -16,6 +16,7 @@ internal sealed class DapClient : IDisposable
     private readonly BlockingCollection<StoppedEvent> _stops = new();
     private readonly TaskCompletionSource _terminated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentQueue<string> _output = new();
+    private readonly ConcurrentQueue<Breakpoint> _breakpointChanges = new();
 
     public static string Setting(string key) =>
         Environment.GetEnvironmentVariable(key.ToUpperInvariant() + "_PATH") ??
@@ -32,15 +33,16 @@ internal sealed class DapClient : IDisposable
     public string OutputText => string.Concat(_output);
     public bool Terminated => _terminated.Task.IsCompleted;
 
-    private DapClient(Process process)
+    private DapClient(Process process, string packageCache)
     {
         _process = process;
+        PackageCache = packageCache;
         _host = new DebugProtocolHost(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, registerStandardHandlers: false);
         _host.RegisterEventType<StoppedEvent>(e => _stops.Add(e));
         _host.RegisterEventType<TerminatedEvent>(_ => _terminated.TrySetResult());
         _host.RegisterEventType<ExitedEvent>(_ => { });
         _host.RegisterEventType<OutputEvent>(e => _output.Enqueue(e.Output ?? ""));
-        _host.RegisterEventType<BreakpointEvent>(_ => { });
+        _host.RegisterEventType<BreakpointEvent>(e => _breakpointChanges.Enqueue(e.Breakpoint));
         _host.RegisterEventType<InitializedEvent>(_ => { });
         _host.RegisterEventType<MemoryEvent>(_ => { });
         _host.RegisterEventType<LoadedSourceEvent>(_ => { });
@@ -69,17 +71,17 @@ internal sealed class DapClient : IDisposable
         psi.Environment["BITMAGIC_ROM"] = Path.Combine(RomDirectory, "rom.bin");
 
         // a debug mode package cache of its own, so the user's isn't touched and nothing from an earlier run is used
-        PackageCache = Path.Combine(Path.GetTempPath(), "BitMagic.X16Oscar64.DapTests", "cache-" + Guid.NewGuid().ToString("N"));
-        psi.Environment["BITMAGIC_DEBUGMODE_CACHE"] = PackageCache;
+        var packageCache = Path.Combine(Path.GetTempPath(), "BitMagic.X16Oscar64.DapTests", "cache-" + Guid.NewGuid().ToString("N"));
+        psi.Environment["BITMAGIC_DEBUGMODE_CACHE"] = packageCache;
 
         var process = Process.Start(psi) ?? throw new Exception("X16D didn't start.");
         process.ErrorDataReceived += (_, _) => { };
         process.BeginErrorReadLine();
-        return new DapClient(process);
+        return new DapClient(process, packageCache);
     }
 
-    /// <summary>Where this X16D keeps debug mode packages.</summary>
-    public static string PackageCache { get; private set; } = "";
+    /// <summary>Where this X16D keeps debug mode packages: each its own, as tests run at the same time.</summary>
+    public string PackageCache { get; }
 
     /// <summary>Where dotnet pack puts this repo's NuGet packages.</summary>
     public static string PackageFolder => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(TypesSource)!, "..", "..", "artifacts", "packages"));
@@ -168,6 +170,22 @@ internal sealed class DapClient : IDisposable
         Assert.Fail($"Didn't stop within {seconds}s. {screen}{Environment.NewLine}{OutputText}");
         return null!;
     }
+
+    /// <summary>Waits for VS Code to be told a breakpoint changed, eg to verified: the latest change to it, or null.</summary>
+    public Breakpoint? WaitForBreakpointChange(int id, Func<Breakpoint, bool> wanted, int seconds = 10)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (_breakpointChanges.LastOrDefault(b => b.Id == id) is { } latest && wanted(latest))
+                return latest;
+            System.Threading.Thread.Sleep(100);
+        }
+        return null;
+    }
+
+    /// <summary>How many times the Debug Console has had some text.</summary>
+    public int OutputCount(string text) => _output.Count(o => o.Contains(text));
 
     /// <summary>The next stop, or null if there isn't one within the time.</summary>
     public StoppedEvent? TryWaitForStop(int seconds) => _stops.TryTake(out var stop, TimeSpan.FromSeconds(seconds)) ? stop : null;

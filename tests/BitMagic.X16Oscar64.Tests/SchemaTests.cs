@@ -59,15 +59,20 @@ public sealed class SchemaTests
         Assert.IsFalse(debugMode.ContainsKey("type"));
     }
 
+    /// <summary>The settings need source or programs, so neither is required by itself; each of programs needs its filename.</summary>
     [TestMethod]
-    public void DebugModeAndSourceAreRequired()
+    public void DebugModeAndEachProgramsFilenameAreRequired()
     {
         var schema = ProjectSchema.Generate(BaseSchema());
 
         CollectionAssert.AreEqual(new[] { "debugMode" }, ((JsonArray)schema["required"]!).Select(i => (string?)i).ToArray());
         CollectionAssert.AreEqual(new[] { "settings" }, ((JsonArray)schema["properties"]!["debugMode"]!["required"]!).Select(i => (string?)i).ToArray());
-        CollectionAssert.AreEqual(new[] { "source" }, ((JsonArray)Settings(schema)["required"]!).Select(i => (string?)i).ToArray());
-        Assert.IsFalse(((JsonObject)Settings(schema)["properties"]!["source"]!).ContainsKey("default"));
+        Assert.AreEqual(0, ((JsonArray)Settings(schema)["required"]!).Count);
+
+        var program = Settings(schema)["properties"]!["programs"]!["items"]!;
+        CollectionAssert.AreEqual(new[] { "filename" }, ((JsonArray)program["required"]!).Select(i => (string?)i).ToArray());
+        Assert.AreEqual("file", (string?)program["properties"]!["filename"]!["x-editor"]);
+        Assert.AreEqual("array", (string?)program["properties"]!["compilerArgs"]!["type"]);
     }
 
     /// <summary>The settings page shows the Oscar64 settings at the top, in their own categories, Oscar64's first.</summary>
@@ -138,6 +143,47 @@ public sealed class SchemaTests
         Assert.AreEqual(Path.Combine("out", "game.prg"), new OscarSettings { Source = "src/game.c", OutputFolder = "out" }.ProgramFile());
         Assert.AreEqual("x.prg", new OscarSettings { Source = "main.c", Program = "x.prg" }.ProgramFile());
         Assert.IsNull(new OscarSettings().ProgramFile());
+    }
+
+    [TestMethod]
+    public void OneProgramIsNamedAfterItsPrg()
+    {
+        var single = new OscarSettings { Source = "src/menu.c", Dbj = "debug/menu.dbj" }.ProgramList().Single();
+
+        Assert.AreEqual("MENU.PRG", single.Name);
+        Assert.AreEqual(Path.Combine("src", "build", "menu.prg"), single.Prg);
+        Assert.AreEqual("debug/menu.dbj", single.Dbj);
+        Assert.AreEqual(0, new OscarSettings().ProgramList().Count);
+    }
+
+    [TestMethod]
+    public void SeveralProgramsHaveTheirNamesOnTheSdCard()
+    {
+        var settings = JObject.Parse("""
+            {
+                "outputFolder": "out",
+                "programs": [
+                    { "filename": "src/menu.c" },
+                    { "filename": "src/game.c", "outputFilename": "/GAMES/GAME.PRG", "compilerArgs": ["-dLEVELS=3"] },
+                    { "filename": "src/tool.c", "program": "prebuilt/tool.prg" }
+                ]
+            }
+            """).ToObject<OscarSettings>()!;
+
+        var list = settings.ProgramList();
+
+        CollectionAssert.AreEqual(new[] { "MENU.PRG", "GAMES/GAME.PRG", "TOOL.PRG" }, list.Select(p => p.Name).ToArray());
+        CollectionAssert.AreEqual(new[] { Path.Combine("out", "menu.prg"), Path.Combine("out", "game.prg"), "prebuilt/tool.prg" }, list.Select(p => p.Prg).ToArray());
+        CollectionAssert.AreEqual(new[] { "-dLEVELS=3" }, settings.Programs[1].CompilerArgs);
+        Assert.IsTrue(list.All(p => p.Dbj is null));
+    }
+
+    [TestMethod]
+    public void ProgramsWithoutAFilenameAreAnError()
+    {
+        var settings = new OscarSettings { Programs = [new ProgramSettings { OutputFilename = "GAME.PRG" }] };
+
+        Assert.ThrowsExactly<Exception>(() => settings.ProgramList());
     }
 
     /// <summary>vscode/oscar64Project.schema.json is what the generator makes now. Needs BitMagic checked out next to this repository.</summary>

@@ -60,7 +60,7 @@ public sealed class ExtensionTests
 
         dap.WaitForStop();
         Assert.AreEqual("square", dap.StackTrace()[0].Name);
-        Assert.IsTrue(Directory.EnumerateFiles(DapClient.PackageCache, "BitMagic.X16Oscar64.Debugger.dll", SearchOption.AllDirectories).Any(), "loaded from the package cache");
+        Assert.IsTrue(Directory.EnumerateFiles(dap.PackageCache, "BitMagic.X16Oscar64.Debugger.dll", SearchOption.AllDirectories).Any(), "loaded from the package cache");
     }
 
     private static string JsonString(string s) => new JValue(s).ToString(Newtonsoft.Json.Formatting.None);

@@ -2,7 +2,7 @@
 
 Debug several C programs in one session, each built and put on the SD card, and follow whichever one is loaded, as BitMagic does for `.bmasm` projects with several `files`.
 
-Status: phase 1 (X16D) done on the BitMagic.X16Debugger branch `debug-mode-loads`, not yet committed: `IX16DebugModeLoads.OnFileLoad(DebugModeFileLoad)`, called from the LOAD hook, with `KernalFileState.LoadTarget` working out the address and length. Checked end to end with a probe in the Oscar64 mode (MENU.PRG and GAME.PRG both arrive at $0801 with the right lengths). Next: phase 2.
+Status: phases 1 and 2 done. Phase 1 (X16D) is merged (BitMagic.X16Debugger PR #18). Phase 2 (the debug mode) is on the several-programs branch, with the loading DAP tests passing. Next: phase 3, the extension.
 
 ## How .bmasm does it
 
@@ -16,7 +16,7 @@ Oscar64 gets the same model, but the debug mode owns the C debug information, so
 ## 1. X16D: tell the debug mode about loads (BitMagic.X16Debugger PR)
 
 - A new optional interface, `IX16DebugModeLoads`, with `OnFileLoaded(string sdCardPath, int debuggerAddress, int length, bool hasHeader)`, called from X16D's existing `LOAD` hook for every file, known or not. Called on the emulator thread while stopped, like `OnSystemBreakpoint`.
-- No API version bump: X16D's check is exact (`ApiVersion != Version` is refused), so a bump would break the BASIC, Prog8 and other modes until each was rebuilt. A mode built with the interface still loads in an older X16D; it just never hears about loads.
+- No API version bump: X16D's check is exact (`ApiVersion != Version` is refused), so a bump would break the BASIC, Prog8 and other modes until each was rebuilt. Modes without the interface are unaffected; one with it needs an X16D that has it.
 - Tests in BitMagic: a `LOAD` reaches the mode with the path, address and bank, including one from a program's own code, and one into banked RAM.
 
 ## 2. Debug mode: a set of programs, one loaded
@@ -26,12 +26,12 @@ Oscar64 gets the same model, but the debug mode owns the C debug information, so
 - `OnFileLoaded`:
   - a known program becomes the loaded one: the system breakpoints are rebuilt from it (main entry and return, user breakpoints, steps), and `BreakpointEvent`s verify its breakpoints and unverify the outgoing program's;
   - anything else overlapping the loaded program unloads it, so a stray load can't cause false stops.
-- Stale build check: at `main` entry, compare memory with the loaded program's `.prg`, and warn in the Debug Console (not stopping at its breakpoints) if they differ.
+- Programs are recognised by the file's bytes on the SD card, read at the load, so a renamed copy still works. A file with a program's name but other bytes (an old build) gets a warning in the Debug Console, and isn't debugged.
 - The return out of `main` only counts for the loaded program. All programs return through the same startup code, so this fixes the false "The program has finished." the tests found.
 - Breakpoints in any program's source are accepted, and verified only while their program is loaded. A `.c` file in two programs maps into each.
 - The stack, variables, watches, live view and BRK use the loaded program's `DebugInfo`; with none loaded, frames are assembly.
 - `run: true` loads and runs the first program (or the one `run` names); the mode writes that one itself, so it calls its own load handling.
-- With an older X16D (no load events), fall back to today's behaviour, the first program only, and say so once.
+- It needs an X16D with PR #18: a mode that implements IX16DebugModeLoads can't load in an X16D without the interface (the type isn't there), so there's no falling back. X16D's comment on the interface says otherwise and wants correcting.
 
 ## 3. Extension
 

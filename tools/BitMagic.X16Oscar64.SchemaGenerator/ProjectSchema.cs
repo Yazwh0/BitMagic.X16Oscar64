@@ -97,11 +97,19 @@ public static class ProjectSchema
     /// <summary>The schema for <see cref="OscarSettings"/>, from its properties and their attributes.</summary>
     public static JsonObject SettingsSchema()
     {
-        var defaults = new OscarSettings();
+        var schema = ObjectSchema(typeof(OscarSettings));
+        schema.Insert(0, "description", "What the Oscar64 debugger and the extension are told: the program, how to build it and how to debug it.");
+        return schema;
+    }
+
+    /// <summary>The schema for a settings class, from its properties and their attributes.</summary>
+    private static JsonObject ObjectSchema(Type type)
+    {
+        var defaults = Activator.CreateInstance(type);
         var properties = new JsonObject();
         var required = new JsonArray();
 
-        foreach (var info in typeof(OscarSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var info in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (!info.CanWrite || info.GetCustomAttribute<SchemaIgnoreAttribute>() != null)
                 continue;
@@ -116,7 +124,6 @@ public static class ProjectSchema
 
         return new JsonObject
         {
-            ["description"] = "What the Oscar64 debugger and the extension are told: the program, how to build it and how to debug it.",
             ["type"] = "object",
             ["additionalProperties"] = true,
             ["properties"] = properties,
@@ -160,9 +167,16 @@ public static class ProjectSchema
             schema["items"] = new JsonObject { ["type"] = "string" };
             defaultValue = new JsonArray(((string[]?)value ?? []).Select(i => (JsonNode?)i).ToArray());
         }
+        else if (type.IsArray && type.GetElementType() is { IsClass: true } element && element != typeof(string))
+        {
+            // a list of objects, eg programs: each one's schema from its class (always empty by default)
+            schema["type"] = "array";
+            schema["items"] = ObjectSchema(element);
+            defaultValue = new JsonArray();
+        }
         else
         {
-            throw new Exception($"{nameof(OscarSettings)}.{info.Name}: the schema doesn't know a {type.Name}.");
+            throw new Exception($"{info.DeclaringType?.Name}.{info.Name}: the schema doesn't know a {type.Name}.");
         }
 
         // required settings have no default, so the settings page always writes them

@@ -22,8 +22,11 @@ namespace BitMagic.X16Oscar64.Debugger;
 /// <item>BASIC's READY, to load and RUN the program, and to know when it has finished.</item>
 /// </list>
 /// Between them the program runs at full speed.
+///
+/// There can be several programs (eg a menu and the game it loads), and X16D says when the kernal loads a file
+/// (<see cref="IX16DebugModeLoads"/>): the one loaded is the one debugged, and only its breakpoints are set.
 /// </summary>
-public sealed partial class Oscar64DebugMode : IX16DebugMode
+public sealed partial class Oscar64DebugMode : IX16DebugMode, IX16DebugModeLoads
 {
     public string Name => "Oscar64";
     public int ApiVersion => DebugModeApi.Version;
@@ -32,11 +35,9 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
     private Emulator _emulator = null!;
     private EmulatorMemory _memory = null!;
     private OscarSettings _settings = new();
-    private DebugInfo _info = null!;
+    private IReadOnlyList<DebuggedProgram> _programs = [];
+    private volatile DebuggedProgram? _active;  // the program in memory, if it's one of ours
     private BasicLauncher? _launcher;
-    private byte[] _prg = [];
-    private string? _libraryFolder;     // Oscar64's include folder, where crt.c is
-    private int _mainEntry = -1;
     private int _mainReturn = -1;       // where main returns to, once it has started
     private int _brkHandler = -1;       // where the KERNAL goes on a BRK
     private volatile BrkStop? _brk;     // stopped on a BRK in the program: where it was
@@ -44,14 +45,18 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
     /// <param name="Address">the BRK instruction</param>
     /// <param name="CpuSp">the CPU stack pointer before it</param>
     private sealed record BrkStop(int Address, int CpuSp);
-    private int[] _allLineStarts = [];
+
+    /// <summary>The debug information in use: the loaded program's, or (with none loaded) the first's.</summary>
+    private DebugInfo _info => (_active ?? _programs[0]).Info;
+    private int MainEntry => _active?.MainEntry ?? -1;
 
     private bool _loaded;
     private volatile bool _programRunning;
     private bool _stopOnEntry;
 
-    // set on the protocol thread, read on the emulator thread
-    private volatile IReadOnlyDictionary<int, LineBreakpoint> _breakpoints = new Dictionary<int, LineBreakpoint>();
+    // the loaded program's breakpoints, by address: set on either thread, read on the emulator thread
+    private volatile IReadOnlyDictionary<int, ArmedBreakpoint> _breakpoints = new Dictionary<int, ArmedBreakpoint>();
+    // every breakpoint, by the path VS Code gave
     private readonly Dictionary<string, List<LineBreakpoint>> _breakpointsBySource = new(StringComparer.OrdinalIgnoreCase);
     private volatile StepState? _step;
 
@@ -68,15 +73,24 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
     private sealed record StepState(DebugModeStep Kind, StopPoint From, int ReturnAddress, IReadOnlySet<int> Addresses, IReadOnlySet<int> Assembler);
     private sealed record StopPoint(int Pc, FunctionInfo? Function, int Line, int CpuSp, int SoftSp);
 
-    private sealed class LineBreakpoint(Breakpoint breakpoint, SourceBreakpoint requested, string source, int line, IReadOnlyList<int> addresses)
+    /// <summary>
+    /// A breakpoint VS Code set, and where it is in each program that has the line. <paramref name="reason"/> is
+    /// why it's in none of them.
+    /// </summary>
+    private sealed class LineBreakpoint(Breakpoint breakpoint, SourceBreakpoint requested, IReadOnlyDictionary<DebuggedProgram, Placement> places, string? reason)
     {
         public Breakpoint Breakpoint { get; } = breakpoint;
         public SourceBreakpoint Requested { get; } = requested;
-        public string Source { get; } = source;
-        public int Line { get; } = line;
-        public IReadOnlyList<int> Addresses { get; } = addresses;
+        public IReadOnlyDictionary<DebuggedProgram, Placement> Places { get; } = places;
+        public string? Reason { get; } = reason;
         public int Hits { get; set; }
     }
+
+    /// <summary>Where a breakpoint is in one program: the line with code it moved to, and the starts of its ranges.</summary>
+    private sealed record Placement(string Source, int Line, IReadOnlyList<int> Addresses);
+
+    /// <summary>A breakpoint set in the loaded program.</summary>
+    private sealed record ArmedBreakpoint(LineBreakpoint Breakpoint, Placement Place);
 
     #region Launch
 
@@ -88,56 +102,124 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
         _settings = settings?.ToObject<OscarSettings>() ?? new OscarSettings();
         _stopOnEntry = _settings.StopOnEntry;
 
-        var program = _settings.ProgramFile()
-            ?? throw new Exception("No program given: set 'source' to the C file, or 'program' to the .prg Oscar64 built (with -g).");
+        var files = _settings.ProgramList();
+        if (files.Count == 0)
+            throw new Exception("No program given: set 'source' to the C file (or 'programs' for several), or 'program' to the .prg Oscar64 built (with -g).");
 
-        var prgPath = Path.GetFullPath(program, host.BasePath);
-        if (!File.Exists(prgPath))
-            throw new Exception($"Program '{prgPath}' not found.");
-        var dbjPath = string.IsNullOrWhiteSpace(_settings.Dbj) ? Path.ChangeExtension(prgPath, ".dbj") : Path.GetFullPath(_settings.Dbj, host.BasePath);
-        if (!File.Exists(dbjPath))
-            throw new Exception($"No debug information '{dbjPath}': build with Oscar64's -g option.");
+        _programs = files.Select(f => DebuggedProgram.Load(f, host.BasePath)).ToList();
+        foreach (var program in _programs)
+        {
+            var functions = program.Info.Functions.Count(f => !f.IsBytecode && program.IsUserSource(f.Source));
+            var onCard = _programs.Count > 1 ? $" ({program.Name} on the SD card)" : "";
+            host.Logger.LogLine($"Oscar64: '{Path.GetFileName(program.PrgPath)}'{onCard}, {functions} functions of yours with line information.");
+            WarnAboutBytecode(program);
+        }
 
-        _prg = File.ReadAllBytes(prgPath);
-        _info = DebugInfo.Load(dbjPath, prgPath);
+        if (_settings.Run)
+            _launcher = BasicLauncher.Find(_emulator);
 
-        var startup = _info.MemoryMap.FirstOrDefault(m => m.Name == "startup");
-        _libraryFolder = startup is null ? null : DebugInfo.Normalise(Path.GetDirectoryName(startup.Source) ?? "");
+        // loaded from the start: the one that's run, or the only one. With several and nothing run, none is until
+        // the kernal loads one.
+        var initial = _settings.Run || _programs.Count == 1 ? _programs[0] : null;
 
         // main's first line tells us the program has started; in a -bc build main is bytecode, and then
         // only RUNning it (or one of our breakpoints) does
-        var main = _info.Functions.FirstOrDefault(f => f.Name == "main")
-            ?? throw new Exception("There's no main in the debug information.");
-        _mainEntry = main.IsBytecode ? -1 : main.FirstLineAddress;
-        if (main.IsBytecode && _stopOnEntry)
+        if (initial is { MainIsBytecode: true } && _stopOnEntry)
         {
             host.Logger.LogError("Can't stop on entry: main is bytecode.");
             _stopOnEntry = false;
         }
 
-        _allLineStarts = _info.Functions.Where(f => !f.IsBytecode).SelectMany(f => f.Lines).Select(l => l.Start).Distinct().ToArray();
-
-        host.Logger.LogLine($"Oscar64: '{Path.GetFileName(prgPath)}', {_info.Functions.Count(f => !f.IsBytecode && IsUserSource(f.Source))} functions of yours with line information.");
-        WarnAboutBytecode();
-
-        if (_settings.Run)
-            _launcher = BasicLauncher.Find(_emulator);
-
-        SyncSystemBreakpoints();
+        Activate(initial, atStart: true);
     }
 
     /// <summary>Whether a source is the program's own rather than Oscar64's library.</summary>
-    private bool IsUserSource(string source) =>
-        _libraryFolder is null || !DebugInfo.Normalise(source).StartsWith(_libraryFolder + "/", StringComparison.OrdinalIgnoreCase);
+    private bool IsUserSource(string source) => (_active ?? _programs[0]).IsUserSource(source);
 
-    private void WarnAboutBytecode()
+    private void WarnAboutBytecode(DebuggedProgram program)
     {
-        var bytecode = _info.Functions.Where(f => f.IsBytecode && IsUserSource(f.Source)).Select(f => f.Name).ToList();
+        var bytecode = program.Info.Functions.Where(f => f.IsBytecode && program.IsUserSource(f.Source)).Select(f => f.Name).ToList();
         if (bytecode.Count == 0)
             return;
 
         var names = string.Join(", ", bytecode.Take(10)) + (bytecode.Count > 10 ? $" and {bytecode.Count - 10} more" : "");
-        _host.Logger.LogError($"These functions are bytecode, which can't be debugged: {names}. They run, but breakpoints in them won't be hit and stepping goes past them. Build with -n (the default) rather than -bc, or mark them __native.");
+        var which = _programs.Count > 1 ? $"In '{Path.GetFileName(program.PrgPath)}', these" : "These";
+        _host.Logger.LogError($"{which} functions are bytecode, which can't be debugged: {names}. They run, but breakpoints in them won't be hit and stepping goes past them. Build with -n (the default) rather than -bc, or mark them __native.");
+    }
+
+    #endregion
+
+    #region Programs
+
+    /// <summary>
+    /// Makes a program the one loaded, or none: its breakpoints are set, and VS Code is told which breakpoints are
+    /// now verified and which aren't. It starts again from not running.
+    /// </summary>
+    private void Activate(DebuggedProgram? program, bool atStart = false)
+    {
+        _active = program;
+        _programRunning = !atStart && program is { MainIsBytecode: true }; // a bytecode main: nothing to tell us when it starts
+        _mainReturn = -1;
+        _step = null;
+        _lastStop = null;
+        _brk = null;
+        if (!atStart)
+            _stopOnEntry = _settings.StopOnEntry && program is { MainIsBytecode: false };
+
+        ArmBreakpoints(sendEvents: !atStart);
+        SyncSystemBreakpoints();
+    }
+
+    /// <summary>
+    /// The kernal is loading a file. If it's one of the programs, that's the one debugged now; if it's something
+    /// else going over the loaded program, nothing is debugged until one is loaded again.
+    /// </summary>
+    public void OnFileLoad(DebugModeFileLoad load)
+    {
+        var file = ReadSdCardFile(load.SdCardPath);
+        var program = file is null ? null : _programs.FirstOrDefault(p =>
+            p.IsThisFile(file) && load.HasHeader && load.DebuggerAddress == p.LoadAddress);
+
+        if (program is not null)
+        {
+            if (_programs.Count > 1 || program != _active)
+                _host.Logger.LogLine($"Oscar64: {load.SdCardPath} loaded, debugging '{Path.GetFileName(program.PrgPath)}'.");
+            Activate(program);
+            return;
+        }
+
+        // one of ours by name, but not the same: an old build, most likely
+        if (_programs.FirstOrDefault(p => p.HasName(load.SdCardPath)) is { } stale)
+            _host.Logger.LogError($"Oscar64: {load.SdCardPath} on the SD card isn't the '{Path.GetFileName(stale.PrgPath)}' being debugged, so it won't be debugged. Is it an old build?");
+
+        if (_active is { } active && active.OverlapsLoad(load.DebuggerAddress, load.Length))
+        {
+            _host.Logger.LogLine($"Oscar64: {load.SdCardPath} was loaded over '{Path.GetFileName(active.PrgPath)}', so it isn't debugged now.");
+            Activate(null);
+        }
+    }
+
+    /// <summary>A file on the SD card, header and all, or null if it can't be read.</summary>
+    private byte[]? ReadSdCardFile(string sdCardPath)
+    {
+        try
+        {
+            var fileSystem = _emulator.SdCard?.FileSystem;
+            var path = sdCardPath.TrimStart('/');
+            if (fileSystem is null || !fileSystem.FileExists(path))
+                return null;
+
+            // read only: a writable stream would write the directory entry back over the X16's own changes
+            using var stream = fileSystem.OpenFile(path, FileMode.Open, FileAccess.Read);
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            return copy.ToArray();
+        }
+        catch (Exception e)
+        {
+            _host.Logger.LogError($"Oscar64: couldn't read {sdCardPath} from the SD card: {e.Message}");
+            return null;
+        }
     }
 
     #endregion
@@ -152,8 +234,8 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
             var wanted = new HashSet<int>(_breakpoints.Keys);
             if (_launcher is not null && !_loaded)
                 wanted.Add(_launcher.NmainDebuggerAddress);
-            if (_mainEntry >= 0 && (!_programRunning || _stopOnEntry))
-                wanted.Add(_mainEntry);
+            if (MainEntry >= 0 && (!_programRunning || _stopOnEntry))
+                wanted.Add(MainEntry);
             if (_mainReturn >= 0 && _programRunning)
                 wanted.Add(_mainReturn);
             if (_brkHandler >= 0 && _programRunning)
@@ -197,10 +279,10 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
             return OnBrk();
 
         var pc = debuggerAddress & 0xffff;
-        if (debuggerAddress > 0xffff)
-            return DebugModeStop.Continue; // not ours: all our code is below $A000
+        if (debuggerAddress > 0xffff || _active is null)
+            return DebugModeStop.Continue; // not ours: all our code is below $A000, and there's none with nothing loaded
 
-        if (pc == _mainEntry && !_programRunning)
+        if (pc == MainEntry && !_programRunning)
         {
             _programRunning = true;
 
@@ -242,9 +324,15 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
             return DebugModeStop.Continue;
 
         _loaded = true;
-        BasicLauncher.Load(_memory, _prg);
+
+        // the first program; it's the loaded one from the start, unless something was loaded over it since
+        var run = _programs[0];
+        if (_active != run)
+            Activate(run);
+
+        BasicLauncher.Load(_memory, run.Prg);
         _launcher!.Run(_memory);
-        if (_mainEntry < 0)
+        if (run.MainIsBytecode)
             _programRunning = true; // a bytecode main: nothing to tell us when it starts
         SyncSystemBreakpoints();     // READY isn't needed any more
         return DebugModeStop.Continue;
@@ -330,12 +418,14 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
         return !SameVisit(step.From, pc, line);
     }
 
-    private DebugModeStop BreakpointHit(LineBreakpoint breakpoint, int pc)
+    private DebugModeStop BreakpointHit(ArmedBreakpoint armed, int pc)
     {
         var line = _info.LineStartingAt(pc);
         if (line is not null && SameVisit(_lastStop, pc, line))
             return DebugModeStop.Continue;
 
+        var breakpoint = armed.Breakpoint;
+        var lineNumber = armed.Place.Line;
         var requested = breakpoint.Requested;
         if (!string.IsNullOrWhiteSpace(requested.Condition))
         {
@@ -346,7 +436,7 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
             }
             catch (EvaluationException e)
             {
-                return DebugModeStop.Exception($"Breakpoint condition '{requested.Condition}' on line {breakpoint.Line} failed: {e.Message}");
+                return DebugModeStop.Exception($"Breakpoint condition '{requested.Condition}' on line {lineNumber} failed: {e.Message}");
             }
         }
 
@@ -360,7 +450,7 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
             return DebugModeStop.Continue;
         }
 
-        return DebugModeStop.Breakpoint($"Breakpoint on line {breakpoint.Line}", breakpoint.Breakpoint.Id is int id ? [id] : null);
+        return DebugModeStop.Breakpoint($"Breakpoint on line {lineNumber}", breakpoint.Breakpoint.Id is int id ? [id] : null);
     }
 
     private static bool HitConditionMet(string condition, int hits)
@@ -438,6 +528,9 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
         if (step == DebugModeStep.Pause)
             return false; // pause the CPU wherever it is
 
+        if (_active is not { } program)
+            return false; // none of ours loaded: X16D steps the CPU
+
         var pc = _emulator.Pc;
         var function = _info.FunctionAt(pc);
         var line = _info.LineAt(pc);
@@ -449,7 +542,7 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
 
         var addresses = step switch
         {
-            DebugModeStep.Into => _allLineStarts.ToHashSet(),
+            DebugModeStep.Into => program.AllLineStarts.ToHashSet(),
             DebugModeStep.Over => function.Lines.Select(l => l.Start).ToHashSet(),
             _ => new HashSet<int>(),
         };
@@ -509,67 +602,140 @@ public sealed partial class Oscar64DebugMode : IX16DebugMode
         if (path is null)
             return null;
 
-        var source = _info.ResolveSource(path);
-        if (source is null && !IsCSource(path))
+        // the file as each program has it, in the programs that have it
+        var sources = _programs.Select(p => (Program: p, Source: p.Info.ResolveSource(path)))
+            .Where(s => s.Source is not null).Select(s => (s.Program, Source: s.Source!)).ToList();
+        if (sources.Count == 0 && !IsCSource(path))
             return null; // not C: X16D's
 
         var response = new SetBreakpointsResponse();
-        var requested = arguments.Breakpoints ?? [];
         var created = new List<LineBreakpoint>();
 
-        if (source is null)
+        foreach (var b in arguments.Breakpoints ?? [])
         {
-            foreach (var b in requested)
-                response.Breakpoints.Add(new Breakpoint { Verified = false, Line = b.Line, Message = "This file isn't part of the program being debugged." });
-        }
-        else
-        {
-            var lines = _info.LinesWithCode(source).ToList();
-            var functions = _info.Functions.Where(f => DebugInfo.SamePath(f.Source, source)).OrderBy(f => f.Line).ToList();
-            foreach (var b in requested)
+            var places = new Dictionary<DebuggedProgram, Placement>();
+            string? reason = sources.Count == 0
+                ? $"This file isn't part of the program{(_programs.Count > 1 ? "s" : "")} being debugged."
+                : null;
+
+            foreach (var (program, source) in sources)
             {
-                // bytecode functions have no lines, so go by the function the line is in: the last one declared before it
-                if (functions.LastOrDefault(f => f.Line <= b.Line) is { IsBytecode: true })
-                {
-                    response.Breakpoints.Add(new Breakpoint { Verified = false, Line = b.Line, Message = "This is bytecode, which can't be debugged: build with -n or mark the function __native." });
-                    continue;
-                }
-
-                // the first line with code from here on
-                var line = lines.FirstOrDefault(l => l >= b.Line);
-                IReadOnlyList<LineRange> ranges = line == 0 ? [] : _info.RangesForLine(source, line);
-                if (ranges.Count == 0)
-                {
-                    response.Breakpoints.Add(new Breakpoint { Verified = false, Line = b.Line, Message = "There's no code here or after it." });
-                    continue;
-                }
-
-                var existing = created.FirstOrDefault(c => c.Line == line);
-                if (existing is not null)
-                {
-                    response.Breakpoints.Add(existing.Breakpoint);
-                    continue;
-                }
-
-                var breakpoint = new Breakpoint { Id = _host.NewId(), Verified = true, Line = line, Source = SourceFor(source) };
-                created.Add(new LineBreakpoint(breakpoint, b, source, line, ranges.Select(r => r.Start).ToList()));
-                response.Breakpoints.Add(breakpoint);
+                if (Place(program, source, b.Line, out var why) is { } place)
+                    places[program] = place;
+                else
+                    reason ??= why;
             }
+
+            // two breakpoints that moved to the same line are the one breakpoint
+            var existing = places.Count == 0 ? null : created.FirstOrDefault(c => SamePlaces(c.Places, places));
+            if (existing is not null)
+            {
+                response.Breakpoints.Add(existing.Breakpoint);
+                continue;
+            }
+
+            var breakpoint = new LineBreakpoint(new Breakpoint { Id = _host.NewId(), Line = b.Line }, b, places, places.Count == 0 ? reason : null);
+            created.Add(breakpoint);
+            response.Breakpoints.Add(breakpoint.Breakpoint);
         }
 
         lock (_breakpointsBySource)
-        {
-            _breakpointsBySource[DebugInfo.Normalise(source ?? path)] = created;
+            _breakpointsBySource[DebugInfo.Normalise(path)] = created;
 
-            var merged = new Dictionary<int, LineBreakpoint>();
-            foreach (var b in _breakpointsBySource.Values.SelectMany(l => l))
-                foreach (var address in b.Addresses)
-                    merged.TryAdd(address, b);
-            _breakpoints = merged;
-        }
-
+        ArmBreakpoints(sendEvents: false); // the response says how they are
         SyncSystemBreakpoints();
         return response;
+    }
+
+    /// <summary>
+    /// Where a breakpoint goes in a program: the first line with code from <paramref name="line"/> on, or null (and
+    /// why) if there isn't one.
+    /// </summary>
+    private static Placement? Place(DebuggedProgram program, string source, int line, out string? reason)
+    {
+        var info = program.Info;
+
+        // bytecode functions have no lines, so go by the function the line is in: the last one declared before it
+        var functions = info.Functions.Where(f => DebugInfo.SamePath(f.Source, source)).OrderBy(f => f.Line);
+        if (functions.LastOrDefault(f => f.Line <= line) is { IsBytecode: true })
+        {
+            reason = "This is bytecode, which can't be debugged: build with -n or mark the function __native.";
+            return null;
+        }
+
+        var withCode = info.LinesWithCode(source).FirstOrDefault(l => l >= line);
+        IReadOnlyList<LineRange> ranges = withCode == 0 ? [] : info.RangesForLine(source, withCode);
+        if (ranges.Count == 0)
+        {
+            reason = "There's no code here or after it.";
+            return null;
+        }
+
+        reason = null;
+        return new Placement(source, withCode, ranges.Select(r => r.Start).ToList());
+    }
+
+    private static bool SamePlaces(IReadOnlyDictionary<DebuggedProgram, Placement> a, IReadOnlyDictionary<DebuggedProgram, Placement> b) =>
+        a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var other) && other.Line == kv.Value.Line && other.Source == kv.Value.Source);
+
+    /// <summary>
+    /// Sets the loaded program's breakpoints, and makes every breakpoint say whether it's set: verified, at the
+    /// line it moved to, if it's in the loaded program; otherwise not, and why. With <paramref name="sendEvents"/>,
+    /// VS Code is told about those that changed.
+    /// </summary>
+    private void ArmBreakpoints(bool sendEvents)
+    {
+        var changed = new List<Breakpoint>();
+        lock (_breakpointsBySource)
+        {
+            var active = _active;
+            var armed = new Dictionary<int, ArmedBreakpoint>();
+            foreach (var b in _breakpointsBySource.Values.SelectMany(l => l))
+            {
+                var place = active is not null && b.Places.TryGetValue(active, out var p) ? p : null;
+                if (place is not null)
+                    foreach (var address in place.Addresses)
+                        armed.TryAdd(address, new ArmedBreakpoint(b, place));
+
+                if (ShowAs(b, place))
+                    changed.Add(b.Breakpoint);
+            }
+            _breakpoints = armed;
+        }
+
+        if (sendEvents)
+            foreach (var breakpoint in changed)
+                _host.SendEvent(new BreakpointEvent(BreakpointEvent.ReasonValue.Changed, breakpoint));
+    }
+
+    /// <summary>Updates what VS Code is told about a breakpoint. Returns whether that changed.</summary>
+    private bool ShowAs(LineBreakpoint b, Placement? place)
+    {
+        var breakpoint = b.Breakpoint;
+        bool verified;
+        int line;
+        DapSource? source;
+        string? message;
+
+        if (place is not null)
+        {
+            (verified, line, source, message) = (true, place.Line, SourceFor(place.Source), null);
+        }
+        else
+        {
+            // in programs that aren't loaded: it's set once one is
+            var waiting = b.Places.Keys.Select(p => p.Name).ToList();
+            message = waiting.Count > 0 ? $"Set when {string.Join(" or ", waiting)} is loaded." : b.Reason;
+            (verified, line, source) = (false, b.Requested.Line, null);
+        }
+
+        var changed = breakpoint.Verified != verified || breakpoint.Line != line || breakpoint.Message != message ||
+            breakpoint.Source?.Path != source?.Path;
+        breakpoint.Verified = verified;
+        breakpoint.Line = line;
+        breakpoint.Message = message;
+        breakpoint.Source = source;
+        return changed;
     }
 
     #endregion

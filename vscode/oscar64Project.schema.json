@@ -47,14 +47,61 @@
           "additionalProperties": true,
           "properties": {
             "source": {
-              "description": "The C file to compile: the one with main in it. Relative to the project's folder.",
+              "description": "The C file to compile: the one with main in it. Relative to the project's folder. For several programs, use programs instead.",
               "x-category": "Build",
               "x-editor": "file",
               "x-fileFilter": [
                 "c",
                 "cpp"
               ],
-              "type": "string"
+              "type": "string",
+              "default": ""
+            },
+            "programs": {
+              "description": "Several programs to build and debug in one session, eg a menu and the game it loads. Each is put on the SD card, and whichever is loaded is the one debugged. Use this or source.",
+              "x-category": "Build",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "filename": {
+                    "description": "The C file to compile: the one with main in it. Relative to the project's folder.",
+                    "x-editor": "file",
+                    "x-fileFilter": [
+                      "c",
+                      "cpp"
+                    ],
+                    "type": "string"
+                  },
+                  "outputFilename": {
+                    "description": "Its name on the SD card, eg GAME.PRG or GAMES/GAME.PRG. The source's name with .PRG if not given.",
+                    "type": "string",
+                    "default": ""
+                  },
+                  "compilerArgs": {
+                    "description": "Extra Oscar64 arguments for this program, after compilerArgs.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  },
+                  "program": {
+                    "description": "The .prg to debug, if not the one the source builds: built by Oscar64 with -g, with its .dbj next to it.",
+                    "x-editor": "file",
+                    "x-fileFilter": [
+                      "prg"
+                    ],
+                    "type": "string",
+                    "default": ""
+                  }
+                },
+                "required": [
+                  "filename"
+                ]
+              },
+              "default": []
             },
             "outputFolder": {
               "description": "Where the .prg and its .dbj go. A build folder next to the source if not given.",
@@ -128,9 +175,7 @@
               "default": ""
             }
           },
-          "required": [
-            "source"
-          ],
+          "required": [],
           "x-flatten": true
         }
       },
@@ -528,6 +573,32 @@
     "fxFixed": {
       "description": "Make VERA FX behave like the official emulator where it differs from the hardware: steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.",
       "x-category": "Hardware",
+      "type": "boolean",
+      "default": false
+    },
+    "veraFlash": {
+      "description": "VERA's SPI flash (2MB, which holds its bitstreams) at the start, from a file. The file is only read; use veraFlashOutput to keep what the X16 writes. Without it the flash starts erased.",
+      "x-category": "VERA Flash",
+      "x-editor": "file",
+      "x-fileFilter": [
+        "bin"
+      ],
+      "type": "string",
+      "default": ""
+    },
+    "veraFlashOutput": {
+      "description": "Where to save VERA's SPI flash, all 2MB, when the session ends.",
+      "x-category": "VERA Flash",
+      "x-editor": "file",
+      "x-fileFilter": [
+        "bin"
+      ],
+      "type": "string",
+      "default": ""
+    },
+    "veraJp1": {
+      "description": "Start with VERA's JP1 jumper closed, which sends VERA's SPI chip select to its flash rather than the SD card, as when updating VERA from the X16. It can be changed while running.",
+      "x-category": "VERA Flash",
       "type": "boolean",
       "default": false
     }
