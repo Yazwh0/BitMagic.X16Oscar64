@@ -21,6 +21,9 @@ internal static class TestPrograms
         new("mixed_bc", "mixed.c", "-tm=x16 -bc -g -O0"),
         new("asm_o0", "asm.c", "-tm=x16 -n -g -O0"),
         new("brk_o0", "brk.c", "-tm=x16 -n -g -O0"),
+        // two programs to load at the prompt, one after the other
+        new("menu", "menu.c", "-tm=x16 -n -g -O0"),
+        new("game", "game.c", "-tm=x16 -n -g -O0"),
         // the extension's sample (written by vscode/src/template.ts), for the test of the extension's project
         new("hello", "../../samples/hello/main.c", "-tm=x16 -g -n -O0"),
     ];

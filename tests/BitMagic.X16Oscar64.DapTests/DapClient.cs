@@ -86,7 +86,8 @@ internal sealed class DapClient : IDisposable
 
     /// <summary>Writes a project for one of the test programs in a new folder and launches it.</summary>
     /// <param name="debugMode">the project's debugMode without its settings; the built assembly if not given</param>
-    public void Launch(string program = "types_o0", JObject? settings = null, IEnumerable<int>? breakpointLines = null, JObject? debugMode = null)
+    /// <param name="project">more of the project, eg sdCardFiles</param>
+    public void Launch(string program = "types_o0", JObject? settings = null, IEnumerable<int>? breakpointLines = null, JObject? debugMode = null, JObject? project = null)
     {
         var folder = Path.Combine(Path.GetTempPath(), "BitMagic.X16Oscar64.DapTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -94,7 +95,7 @@ internal sealed class DapClient : IDisposable
         settings ??= new JObject();
         settings["program"] = Path.Combine(Programs, "out", program + ".prg");
 
-        var project = new JObject
+        var json = new JObject
         {
             ["startStepping"] = false,
             ["autobootRun"] = false,
@@ -103,9 +104,11 @@ internal sealed class DapClient : IDisposable
             ["debugMode"] = debugMode ?? new JObject { ["assembly"] = DebugMode },
         };
 
-        ((JObject)project["debugMode"]!)["settings"] = settings;
+        ((JObject)json["debugMode"]!)["settings"] = settings;
+        if (project != null)
+            json.Merge(project);
         var projectFile = Path.Combine(folder, "project.json");
-        File.WriteAllText(projectFile, project.ToString());
+        File.WriteAllText(projectFile, json.ToString());
 
         LaunchProject(projectFile, () =>
         {
@@ -166,7 +169,60 @@ internal sealed class DapClient : IDisposable
         return null!;
     }
 
+    /// <summary>The next stop, or null if there isn't one within the time.</summary>
+    public StoppedEvent? TryWaitForStop(int seconds) => _stops.TryTake(out var stop, TimeSpan.FromSeconds(seconds)) ? stop : null;
+
     public bool WaitForTerminate(int seconds = 30) => _terminated.Task.Wait(TimeSpan.FromSeconds(seconds));
+
+    /// <summary>Waits until the Debug Console has had some text, eg "The program has finished.".</summary>
+    public bool WaitForOutput(string text, int seconds = 30)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (OutputText.Contains(text))
+                return true;
+            System.Threading.Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Types at the X16's keyboard, a key at a time with gaps so the KERNAL's keyboard scan sees each one:
+    /// letters, digits, space, <c>" . ,</c> and <c>\n</c> for RETURN.
+    /// </summary>
+    public void Type(string text)
+    {
+        foreach (var c in text)
+        {
+            var (key, shift) = c switch
+            {
+                >= 'A' and <= 'Z' or >= 'a' and <= 'z' => (char.ToUpperInvariant(c).ToString(), false),
+                >= '0' and <= '9' => ("Number" + c, false),
+                ' ' => ("Space", false),
+                '"' => ("Apostrophe", true),
+                '.' => ("Period", false),
+                ',' => ("Comma", false),
+                '\n' => ("Enter", false),
+                _ => throw new ArgumentException($"Can't type '{c}'."),
+            };
+
+            if (shift)
+                Key("ShiftLeft", true);
+            Key(key, true);
+            Key(key, false);
+            if (shift)
+                Key("ShiftLeft", false);
+        }
+    }
+
+    private void Key(string key, bool down)
+    {
+        var response = _host.SendRequestSync(new KeyboardRequest(key, down));
+        if (!response.Success)
+            Assert.Fail($"Key {key}: {response.Error}");
+        System.Threading.Thread.Sleep(40);
+    }
 
     public void Continue() => _host.SendRequestSync(new ContinueRequest(0));
     public void StepIn() => _host.SendRequestSync(new StepInRequest(0));
