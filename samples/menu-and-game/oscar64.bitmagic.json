@@ -1,0 +1,11 @@
+{
+    "debugMode": {
+        "package": "BitMagic.X16Oscar64.Debugger",
+        "settings": {
+            "programs": [
+                { "filename": "menu.c" },
+                { "filename": "game.c" }
+            ]
+        }
+    }
+}

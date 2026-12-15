@@ -1,0 +1,11 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "oscar64",
+            "request": "launch",
+            "name": "Debug on the X16",
+            "project": "${workspaceFolder}/oscar64.bitmagic.json"
+        }
+    ]
+}

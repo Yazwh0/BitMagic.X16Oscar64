@@ -15,6 +15,10 @@ public sealed partial class Oscar64DebugMode
 
     private JObject Live(int maxVariables)
     {
+        // nothing of ours in memory: nowhere to say it is, and no globals to show
+        if (_active is not { } program)
+            return new JObject { ["running"] = false, ["pc"] = _emulator.Pc, ["globals"] = new JArray() };
+
         var pc = _emulator.Pc;
         var function = _info.FunctionAt(pc);
         var line = _info.LineAt(pc);
@@ -24,6 +28,7 @@ public sealed partial class Oscar64DebugMode
             ["running"] = _programRunning,
             ["function"] = function?.Name ?? _info.MemoryObjectAt(pc)?.Name,
             ["pc"] = pc,
+            ["program"] = program.Name,
         };
 
         // where it is in the program's own code (in the library or the ROM it's the nearest C caller worth showing)

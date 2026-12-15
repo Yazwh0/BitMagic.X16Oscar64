@@ -33,7 +33,8 @@ It's a BitMagic project file, so the X16's settings are BitMagic's, and the Osca
 
 | Name | Type | Optional | Description |
 | ---- | ---- | -------- | ----------- |
-| `source` | string | No | The C file to compile: the one with `main` in it. |
+| `source` | string | No | The C file to compile: the one with `main` in it. Not needed with `programs`. |
+| `programs` | [Program](#several-programs)[] | Yes | Several programs to build and debug in one session, instead of `source`. |
 | `outputFolder` | string | Yes | Where the `.prg`, `.dbj` and the rest go. A `build` folder next to the source by default. |
 | `compilerArgs` | string[] | Yes | More Oscar64 arguments, eg `-i=include` (which hovers use to find your headers too) or `-dDEBUG`. |
 | `program` | string | Yes | The `.prg` to debug, if not the one the source builds: one built with `-g`, with its `.dbj` next to it. |
@@ -47,6 +48,42 @@ It's a BitMagic project file, so the X16's settings are BitMagic's, and the Osca
 Paths are relative to the project file's folder, or to its `basePath` if it has one. The BitMagic settings it doesn't use (the ones for building and starting assembly programs, such as `files` and `autobootRun`) aren't on the page.
 
 The file is used by `F5`, *Compile C File with Oscar64* and the hovers, for its own source and any other C file in its folder or below. Without one, the [extension settings](#extension-settings) are used instead.
+
+### Several programs
+
+A project can be several programs, such as a menu and the game it loads, debugged in one session. List them in `programs` instead of giving a `source`:
+
+```json
+{
+    "debugMode": {
+        "package": "BitMagic.X16Oscar64.Debugger",
+        "settings": {
+            "programs": [
+                { "filename": "menu/menu.c" },
+                { "filename": "game/game.c", "outputFilename": "GAMES/GAME.PRG", "compilerArgs": ["-dLEVELS=8"] }
+            ],
+            "compilerArgs": ["-i=include"]
+        }
+    }
+}
+```
+
+| Name | Type | Optional | Description |
+| ---- | ---- | -------- | ----------- |
+| `filename` | string | No | The C file to compile: the one with `main` in it. |
+| `outputFilename` | string | Yes | Its name on the SD card, eg `GAME.PRG`, or `GAMES/GAME.PRG` to put it in a folder. The `.prg`'s name in capitals by default. |
+| `compilerArgs` | string[] | Yes | More Oscar64 arguments for this program, after the project's `compilerArgs`. |
+| `program` | string | Yes | The `.prg` to debug instead, if you build it yourself: one built with `-g`, with its `.dbj` next to it. |
+
+These are the same names as a BitMagic project's `files`, which does the same for assembly. `F5`:
+
+1. builds every program, stopping if any has errors;
+2. puts each one on the SD card as its `outputFilename`, fresh from the build;
+3. runs the first one, unless `run` is `false`.
+
+From then on, whichever program the X16 loads is the one debugged: see [Debugging several programs](/oscar64/debugging#debugging-several-programs), which has [an example](/oscar64/debugging#an-example-a-menu-that-loads-the-game) of a menu that loads the game.
+
+*Compile C File with Oscar64* builds a file with its own program's `compilerArgs`, and *Debug C File on the X16* debugs that file by itself.
 
 ## launch.json
 
