@@ -128,7 +128,7 @@ It only does this in files for the X16: those that include a `cx16/` header, or 
 
 ## Requirements
 
-The [BitMagic](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic) extension, which is installed with this one, with an X16D new enough to tell debug modes about loads (the release after 0.1.94), and Windows for the downloaded Oscar64 (elsewhere, build Oscar64 and set `bitMagicX16Oscar64.compilerPath`).
+The [BitMagic](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic) extension, which is installed with this one, and its X16D 0.1.111 or later, which it downloads, and Windows for the downloaded Oscar64 (elsewhere, build Oscar64 and set `bitMagicX16Oscar64.compilerPath`).
 
 ## Licence
 
