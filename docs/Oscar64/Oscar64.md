@@ -21,6 +21,7 @@ It's a separate extension, *BitMagic X16 Oscar64*, built on the [debugger](/debu
 - **Watches and hovers** take C expressions: `p->next->x`, `a[i] * 2`, `*(unsigned int *)&l`, `sizeof(struct Point)`.
 - **Change a variable** while stopped.
 - **Stop on a `BRK`** at the C line it was on.
+- **Several programs** in one session, such as a menu and the game it loads: each is built and put on the SD card, and whichever is loaded is the one debugged.
 - **See the X16's screen** in a VSCode tab, and type into it.
 - **Hover over a register** (`vera.ctrl`, your own register macro, `0x9f25`) to see its entry in the Programmer's Reference Guide, and press `Ctrl+F1` to open it, with the [X16 Reference](/reference/) installed.
 

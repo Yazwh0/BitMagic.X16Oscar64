@@ -207,7 +207,7 @@ internal sealed class DapClient : IDisposable
 
     /// <summary>
     /// Types at the X16's keyboard, a key at a time with gaps so the KERNAL's keyboard scan sees each one:
-    /// letters, digits, space, <c>" . ,</c> and <c>\n</c> for RETURN.
+    /// letters, digits, space, <c>" . , / :</c> and <c>\n</c> for RETURN.
     /// </summary>
     public void Type(string text)
     {
@@ -221,6 +221,8 @@ internal sealed class DapClient : IDisposable
                 '"' => ("Apostrophe", true),
                 '.' => ("Period", false),
                 ',' => ("Comma", false),
+                '/' => ("Slash", false),
+                ':' => ("Semicolon", true),
                 '\n' => ("Enter", false),
                 _ => throw new ArgumentException($"Can't type '{c}'."),
             };

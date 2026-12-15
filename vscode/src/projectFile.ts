@@ -3,7 +3,7 @@
 // launch uses from it, the launch configuration and the VSCode settings. No vscode dependency.
 import * as fs from 'fs';
 import * as path from 'path';
-import { OscarLaunchConfiguration, parseJsonWithComments } from './launch';
+import { OscarLaunchConfiguration, ProgramEntry, outputPrg, parseJsonWithComments } from './launch';
 
 export const projectFileName = 'oscar64.bitmagic.json';
 export const debugModePackage = 'BitMagic.X16Oscar64.Debugger';
@@ -87,13 +87,39 @@ export function resolveConfiguration(config: OscarLaunchConfiguration, project: 
     const bool = (name: string) => typeof get(s, name) === 'boolean' ? get(s, name) as boolean : undefined;
     const strings = (value: unknown) => Array.isArray(value) ? value.filter((i): i is string => typeof i === 'string') : [];
 
+    const outputFolder = fromLaunch(config.outputFolder) ?? fromProject(get(s, 'outputFolder'));
+    const sharedArgs = s ? strings(get(s, 'compilerArgs')) : defaults.compilerArgs;
+    const launchArgs = config.compilerArgs ?? [];
+
+    // several programs (debugMode.settings.programs), each with its own compiler arguments after the shared ones
+    const entries = Array.isArray(get(s, 'programs')) ? (get(s, 'programs') as unknown[]).filter(isObject) : [];
+    const programs: ProgramEntry[] = [];
+    for (const e of entries) {
+        const source = fromProject(get(e, 'filename'));
+        const prg = fromProject(get(e, 'program'));
+        if (!source && !prg)
+            continue;
+        programs.push({
+            source,
+            prg,
+            name: sdCardName(get(e, 'outputFilename'), prg ?? outputPrg(source!, outputFolder)),
+            compilerArgs: [...sharedArgs, ...strings(get(e, 'compilerArgs')), ...launchArgs],
+        });
+    }
+
+    // a program the launch configuration names is debugged by itself, with its own arguments if it's one of programs
+    const launchProgram = fromLaunch(config.program);
+    const named = launchProgram ? programs.find(p => p.source && samePath(p.source, launchProgram)) : undefined;
+    const several = !launchProgram && programs.length > 0;
+
     const result: OscarLaunchConfiguration = {
         ...config,
-        program: fromLaunch(config.program) ?? fromProject(get(s, 'source')) ?? fromProject(get(s, 'program')),
-        outputFolder: fromLaunch(config.outputFolder) ?? fromProject(get(s, 'outputFolder')),
+        program: launchProgram ?? (several ? programs[0].source ?? programs[0].prg : undefined) ?? fromProject(get(s, 'source')) ?? fromProject(get(s, 'program')),
+        programs: several ? programs : undefined,
+        outputFolder,
         sourceFolder: fromLaunch(config.sourceFolder) ?? fromProject(get(s, 'sourceFolder')),
         romFile: fromLaunch(config.romFile),
-        compilerArgs: [...(s ? strings(get(s, 'compilerArgs')) : defaults.compilerArgs), ...(config.compilerArgs ?? [])],
+        compilerArgs: named ? named.compilerArgs : [...sharedArgs, ...launchArgs],
         stopOnEntry: config.stopOnEntry ?? bool('stopOnEntry'),
         run: config.run ?? bool('run'),
         renderOnStop: config.renderOnStop ?? bool('renderOnStop'),
@@ -102,6 +128,26 @@ export function resolveConfiguration(config: OscarLaunchConfiguration, project: 
     const onProgramEnd = get(s, 'onProgramEnd');
     result.onProgramEnd = config.onProgramEnd ?? (onProgramEnd === 'ready' || onProgramEnd === 'terminate' ? onProgramEnd : undefined);
     return result;
+}
+
+/** Whether a project file's settings list several programs. */
+export function hasPrograms(project: ProjectFile | undefined): boolean {
+    const programs = get(project?.settings, 'programs');
+    return Array.isArray(programs) && programs.length > 0;
+}
+
+/**
+ * A program's path on the SD card, as the debugger works it out (OscarSettings.SdCardName): its outputFilename, or its
+ * .prg's name in capitals; without a leading '/'.
+ */
+export function sdCardName(outputFilename: unknown, prg: string): string {
+    return typeof outputFilename === 'string' && outputFilename.trim().length > 0
+        ? outputFilename.replace(/\\/g, '/').replace(/^\/+/, '')
+        : path.basename(prg).toUpperCase();
+}
+
+function samePath(a: string, b: string): boolean {
+    return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 }
 
 /**

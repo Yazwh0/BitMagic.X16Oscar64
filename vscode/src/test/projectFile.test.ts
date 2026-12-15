@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as path from 'path';
-import { SettingDefaults, findProjectFile, get, includeFolders, isOscarProject, readProjectFile, resolveConfiguration } from '../projectFile';
+import { SettingDefaults, findProjectFile, get, hasPrograms, includeFolders, isOscarProject, readProjectFile, resolveConfiguration, sdCardName } from '../projectFile';
 import { buildProject } from '../launch';
 
 const defaults: SettingDefaults = { compilerArgs: ['-i=include'] };
@@ -125,4 +125,63 @@ test("X16D gets the project's machine settings, an absolute basePath and the ext
     assert.deepEqual(Object.keys(x16.debugMode), ['assembly', 'settings'], 'no package, so X16D uses the extension\'s debugger');
     assert.equal(x16.debugMode.settings.stopOnEntry, true);
     assert.equal(x16.debugMode.settings.program, path.join(workspace, 'build', 'main.prg'));
+});
+
+test('several programs each have their source, name on the SD card and compiler arguments', () => {
+    const p = project({
+        outputFolder: 'out', compilerArgs: ['-dSHARED'],
+        programs: [
+            { filename: 'src/menu.c' },
+            { filename: 'src/game.c', outputFilename: '/GAMES/GAME.PRG', compilerArgs: ['-dLEVELS=3'] },
+            { program: 'prebuilt/tool.prg' },
+            { outputFilename: 'NOTHING.PRG' }, // neither: left out
+        ],
+    });
+    const r = resolveConfiguration({ compilerArgs: ['-dLAUNCH'] }, p, defaults, fromWorkspace);
+
+    assert.ok(hasPrograms(p));
+    assert.deepEqual(r.programs, [
+        { source: path.join(workspace, 'src', 'menu.c'), prg: undefined, name: 'MENU.PRG', compilerArgs: ['-dSHARED', '-dLAUNCH'] },
+        { source: path.join(workspace, 'src', 'game.c'), prg: undefined, name: 'GAMES/GAME.PRG', compilerArgs: ['-dSHARED', '-dLEVELS=3', '-dLAUNCH'] },
+        { source: undefined, prg: path.join(workspace, 'prebuilt', 'tool.prg'), name: 'TOOL.PRG', compilerArgs: ['-dSHARED', '-dLAUNCH'] },
+    ]);
+    assert.equal(r.program, path.join(workspace, 'src', 'menu.c'), 'the first, to name the session after');
+});
+
+test('a program the launch configuration names is debugged by itself, with its own arguments', () => {
+    const p = project({ compilerArgs: ['-dSHARED'], programs: [{ filename: 'menu.c' }, { filename: 'game.c', compilerArgs: ['-dGAME'] }] });
+
+    const game = resolveConfiguration({ program: 'game.c' }, p, defaults, fromWorkspace);
+    assert.equal(game.programs, undefined);
+    assert.deepEqual(game.compilerArgs, ['-dSHARED', '-dGAME']);
+
+    const other = resolveConfiguration({ program: 'other.c' }, p, defaults, fromWorkspace);
+    assert.deepEqual(other.compilerArgs, ['-dSHARED']);
+    assert.ok(!hasPrograms(project({ source: 'main.c' })));
+});
+
+test("a program's name on the SD card is its outputFilename, or its .prg's in capitals", () => {
+    assert.equal(sdCardName(undefined, path.join(workspace, 'build', 'menu.prg')), 'MENU.PRG');
+    assert.equal(sdCardName('  ', 'game.prg'), 'GAME.PRG');
+    assert.equal(sdCardName('\\GAMES\\Game.prg', 'game.prg'), 'GAMES/Game.prg');
+});
+
+test('several programs go to the debugger, and onto the SD card after the project\'s own files', () => {
+    const base = { sdCardFiles: [{ source: 'data/*.bin' }] };
+    const x16 = buildProject({}, [
+        { prg: 'C:/work/out/menu.prg', name: 'MENU.PRG', sdCardFile: 'C:/work/out/menu.prg' },
+        { prg: 'C:/work/out/game.prg', name: 'GAMES/PLAY.PRG', sdCardFile: 'C:/store/sdcard/PLAY.PRG' },
+    ], 'mode.dll', base, 'C:/work');
+
+    assert.equal(x16.debugMode.settings.program, undefined);
+    assert.deepEqual(x16.debugMode.settings.programs, [
+        { program: path.resolve('C:/work/out/menu.prg'), outputFilename: 'MENU.PRG' },
+        { program: path.resolve('C:/work/out/game.prg'), outputFilename: 'GAMES/PLAY.PRG' },
+    ]);
+    assert.deepEqual(x16.sdCardFiles, [
+        { source: 'data/*.bin' },
+        { source: path.resolve('C:/work/out/menu.prg') },
+        { source: path.resolve('C:/store/sdcard/PLAY.PRG'), dest: 'GAMES' },
+    ]);
+    assert.deepEqual(base.sdCardFiles.length, 1, "the project read isn't changed");
 });

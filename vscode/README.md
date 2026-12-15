@@ -8,6 +8,7 @@ Debug C programs for the Commander X16 in VS Code, at the level of the C source.
 - **Variables** with their real types: integers signed or not, floats, bools, enums by name, pointers (expand to what they point at), arrays (paged), structs. Locals in scope at the line, parameters, the function's statics, and globals. Change them while stopped.
 - **Watches and hovers** take C expressions: `p->next->x`, `a[i] * 2`, `*(unsigned int *)&l`, `sizeof(struct Point)`, casts and arithmetic with Oscar64's 16 bit `int`.
 - **Stop on a BRK** at the C line it was on, with the call stack and variables as they were. Continue, and it goes on to the X16's monitor as it would on the machine.
+- **Several programs** in one session (`programs` in the project file), such as a menu and the game it loads: each is built and put on the SD card, and whichever the X16 loads is the one debugged, its breakpoints set and the others' greyed out.
 - **The X16 Screen** tab shows the display and takes your typing, at whatever size suits (fit the tab, or 1x to 3x), and the **X16 Oscar64 Live** view shows where the program is and its globals while it runs.
 - Compiler errors and warnings go in the Problems view.
 - With the [X16 Reference](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic-x16documentation) installed, **hovers on registers** (`vera.ctrl`, your own register macros, `0x9f25`, `$ffd2` in `__asm`) show their entry in the X16 Programmer's Reference Guide, and `Ctrl+F1` opens it.
@@ -36,6 +37,19 @@ A project's settings go in `oscar64.bitmagic.json`, next to its main C file, whi
 ```
 
 *Create X16 Oscar64 Project* writes one, and *Open Project Settings* offers to in a folder without one. With a project file, its `compilerArgs` are used instead of the `compilerArgs` setting, so the project builds the same anywhere.
+
+For several programs, such as a menu and the game it loads, list them in `programs` instead of `source`, with the same names as a BitMagic project's `files`:
+
+```json
+"settings": {
+    "programs": [
+        { "filename": "menu/menu.c" },
+        { "filename": "game/game.c", "outputFilename": "GAMES/GAME.PRG", "compilerArgs": ["-dLEVELS=8"] }
+    ]
+}
+```
+
+F5 builds them all, puts each on the SD card as its `outputFilename` (the `.prg`'s name in capitals if not given), and runs the first. Whichever the X16 then loads, typed or from your code, is the one debugged.
 
 ### launch.json
 
@@ -114,7 +128,7 @@ It only does this in files for the X16: those that include a `cx16/` header, or 
 
 ## Requirements
 
-The [BitMagic](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic) extension, which is installed with this one, and Windows for the downloaded Oscar64 (elsewhere, build Oscar64 and set `bitMagicX16Oscar64.compilerPath`).
+The [BitMagic](https://marketplace.visualstudio.com/items?itemName=yazwh0.bitmagic) extension, which is installed with this one, with an X16D new enough to tell debug modes about loads (the release after 0.1.94), and Windows for the downloaded Oscar64 (elsewhere, build Oscar64 and set `bitMagicX16Oscar64.compilerPath`).
 
 ## Licence
 

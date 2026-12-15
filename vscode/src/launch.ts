@@ -15,11 +15,34 @@ export interface OscarLaunchConfiguration {
     renderOnStop?: boolean;
     romFile?: string;
     sourceFolder?: string;
+    /** Several programs, from the project file's debugMode.settings.programs (worked out, not from launch.json). */
+    programs?: ProgramEntry[];
+}
+
+/** One of several programs to build and debug, with absolute paths. */
+export interface ProgramEntry {
+    /** The C file to compile, unless prg is a .prg already built. */
+    source?: string;
+    /** A .prg already built (with -g), with its .dbj next to it. */
+    prg?: string;
+    /** Its path on the SD card, without a leading '/', eg GAME.PRG or GAMES/GAME.PRG. */
+    name: string;
+    compilerArgs: string[];
+}
+
+/** One of several programs, built and ready to debug. */
+export interface BuiltProgram {
+    prg: string;
+    /** Its path on the SD card, eg GAMES/GAME.PRG. */
+    name: string;
+    /** The file put on the SD card: the .prg, or a copy of it with the name it has there. */
+    sdCardFile: string;
 }
 
 /** The settings the debug mode reads, see OscarSettings.cs. */
 export interface DebugModeSettings {
     program?: string;
+    programs?: { program: string; outputFilename: string }[];
     run: boolean;
     stopOnEntry: boolean;
     onProgramEnd: string;
@@ -72,11 +95,13 @@ export function parseCompilerOutput(output: string): CompilerMessage[] {
 
 /**
  * Builds the X16D project: the user's project if they gave one, otherwise a minimal one, with its
- * debugMode set to the Oscar64 debug mode for the .prg.
+ * debugMode set to the Oscar64 debug mode for the .prg, or for several programs. Several programs are put on the
+ * SD card too, each with its name there (after the project's own sdCardFiles, so a fresh build replaces a copy).
+ * @param prg the .prg, or several programs
  * @param baseProject the parsed contents of config.project, if there is one
  * @param projectFolder where config.project is, as relative paths in it are from there
  */
-export function buildProject(config: OscarLaunchConfiguration, prg: string, debugModeAssembly: string, baseProject?: any, projectFolder?: string): any {
+export function buildProject(config: OscarLaunchConfiguration, prg: string | BuiltProgram[], debugModeAssembly: string, baseProject?: any, projectFolder?: string): any {
     const project: any = baseProject ? { ...baseProject } : {};
 
     // the debug mode does its own loading and stepping, so X16D shouldn't stop at the reset vector
@@ -91,7 +116,6 @@ export function buildProject(config: OscarLaunchConfiguration, prg: string, debu
         project.romFile = config.romFile;
 
     const settings: DebugModeSettings = {
-        program: path.resolve(prg),
         run: config.run ?? true,
         stopOnEntry: config.stopOnEntry ?? false,
         onProgramEnd: config.onProgramEnd ?? 'ready',
@@ -99,6 +123,21 @@ export function buildProject(config: OscarLaunchConfiguration, prg: string, debu
     };
     if (config.sourceFolder)
         settings.sourceFolder = path.resolve(config.sourceFolder);
+
+    if (typeof prg === 'string') {
+        settings.program = path.resolve(prg);
+    } else {
+        settings.programs = prg.map(p => ({ program: path.resolve(p.prg), outputFilename: p.name }));
+
+        // the project's key, whatever its case, as X16D reads it ignoring case
+        const key = Object.keys(project).find(k => k.toLowerCase() === 'sdcardfiles') ?? 'sdCardFiles';
+        const files = Array.isArray(project[key]) ? [...project[key]] : [];
+        for (const p of prg) {
+            const folder = path.posix.dirname(p.name);
+            files.push(folder === '.' ? { source: path.resolve(p.sdCardFile) } : { source: path.resolve(p.sdCardFile), dest: folder.replace(/\//g, '\\') });
+        }
+        project[key] = files;
+    }
 
     project.debugMode = { assembly: debugModeAssembly, settings };
     return project;

@@ -63,6 +63,72 @@ public sealed class ExtensionTests
         Assert.IsTrue(Directory.EnumerateFiles(dap.PackageCache, "BitMagic.X16Oscar64.Debugger.dll", SearchOption.AllDirectories).Any(), "loaded from the package cache");
     }
 
+    /// <summary>
+    /// An oscar64.bitmagic.json with programs, through the extension's own code: each program goes on the SD card
+    /// with its name there (game renamed and in a folder), and the one loaded is debugged.
+    /// </summary>
+    [TestMethod]
+    public void TheExtensionsProjectOfSeveralProgramsPutsThemOnTheSdCard()
+    {
+        var outFolder = Path.Combine(Repo, "vscode", "out");
+        if (!File.Exists(Path.Combine(outFolder, "launch.js")))
+            Assert.Inconclusive($"No {outFolder}: compile the extension first (npm run compile in vscode).");
+
+        var folder = Path.Combine(Path.GetTempPath(), "BitMagic.X16Oscar64.DapTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var menu = Path.Combine(DapClient.Programs, "out", "menu.prg");
+        var game = Path.Combine(DapClient.Programs, "out", "game.prg");
+
+        var oscarProject = Path.Combine(folder, "oscar64.bitmagic.json");
+        File.WriteAllText(oscarProject, new JObject
+        {
+            ["debugMode"] = new JObject
+            {
+                ["package"] = "BitMagic.X16Oscar64.Debugger",
+                ["settings"] = new JObject
+                {
+                    ["run"] = false,
+                    ["programs"] = new JArray(
+                        new JObject { ["program"] = menu },
+                        new JObject { ["program"] = game, ["outputFilename"] = "GAMES/PLAY.PRG" }),
+                },
+            },
+        }.ToString());
+
+        // the extension's sdCardCopy: game.prg copied to the name it has on the card
+        var play = Path.Combine(folder, "PLAY.PRG");
+        File.Copy(game, play);
+
+        // what the extension does in resolveDebugConfigurationWithSubstitutedVariables, with its own code
+        var projectFile = Path.Combine(folder, "project.json");
+        var launch = new JObject { ["romFile"] = Path.Combine(DapClient.RomDirectory, "rom.bin") };
+        var script = $"const l = require({JsonString(Path.Combine(outFolder, "launch.js"))}); " +
+                     $"const pf = require({JsonString(Path.Combine(outFolder, "projectFile.js"))}); " +
+                     $"const project = pf.readProjectFile({JsonString(oscarProject)}); " +
+                     $"const r = pf.resolveConfiguration({launch.ToString(Newtonsoft.Json.Formatting.None)}, project, {{ compilerArgs: [] }}, p => p); " +
+                     $"const copies = {{ 'PLAY.PRG': {JsonString(play)} }}; " +
+                     "const built = r.programs.map(p => ({ prg: p.prg, name: p.name, sdCardFile: copies[p.name.split('/').pop()] ?? p.prg })); " +
+                     $"const x16 = l.buildProject(r, built, {JsonString(DapClient.DebugMode)}, project.project, project.folder); " +
+                     $"require('fs').writeFileSync({JsonString(projectFile)}, JSON.stringify(x16, null, 4));";
+        RunNode(script);
+
+        using var dap = DapClient.Start();
+        var gameSource = Path.Combine(Path.GetDirectoryName(DapClient.TypesSource)!, "game.c");
+        var line = Array.FindIndex(File.ReadAllLines(gameSource), l => l.Contains("score = add(score, i);")) + 1;
+        dap.LaunchProject(projectFile, () => dap.SetBreakpoints(gameSource, line));
+        System.Threading.Thread.Sleep(4000); // BASIC boots to READY
+
+        dap.Type("LOAD\"//GAMES/:PLAY.PRG\"\n");
+        System.Threading.Thread.Sleep(2000);
+        dap.Type("RUN\n");
+
+        dap.WaitForStop();
+        var top = dap.StackTrace()[0];
+        Assert.AreEqual("play", top.Name, dap.OutputText);
+        StringAssert.EndsWith(top.Source.Path.Replace('\\', '/'), "/game.c");
+        StringAssert.Contains(dap.OutputText, "/GAMES/PLAY.PRG loaded, debugging 'game.prg'.");
+    }
+
     private static string JsonString(string s) => new JValue(s).ToString(Newtonsoft.Json.Formatting.None);
 
     private static void RunNode(string script)

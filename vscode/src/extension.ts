@@ -2,8 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
-import { OscarLaunchConfiguration, bitMagicConfiguration, buildProject, debugModeAssembly, isSource, outputPrg } from './launch';
-import { ProjectFile, SettingDefaults, findProjectFile, includeFolders, projectFileName, readProjectFile, resolveConfiguration } from './projectFile';
+import { BuiltProgram, OscarLaunchConfiguration, bitMagicConfiguration, buildProject, debugModeAssembly, isSource, outputPrg } from './launch';
+import { ProjectFile, SettingDefaults, findProjectFile, hasPrograms, includeFolders, projectFileName, readProjectFile, resolveConfiguration } from './projectFile';
 import { registerProjectEditor } from './projectEditor/projectEditor';
 import { Compiler } from './compiler';
 import { LiveMonitor } from './live';
@@ -165,6 +165,52 @@ async function createProject() {
     await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: !!vscode.workspace.workspaceFolders?.length });
 }
 
+/**
+ * A program ready to debug: C compiled first (unless compile is false), a .prg used as it is. Returns the .prg, or
+ * undefined (having said why) if there isn't one with its .dbj.
+ */
+async function prepare(program: string, outputFolder: string | undefined, compilerArgs: string[], compile: boolean | undefined): Promise<string | undefined> {
+    if (!fs.existsSync(program)) {
+        vscode.window.showErrorMessage(`X16 Oscar64: the program '${program}' doesn't exist.`);
+        return undefined;
+    }
+
+    let prg = program;
+    if (isSource(program)) {
+        prg = outputPrg(program, outputFolder);
+        if (compile !== false) {
+            await vscode.workspace.saveAll(false);
+            if (!await compiler.compile(program, prg, compilerArgs))
+                return undefined;
+        } else if (!fs.existsSync(prg)) {
+            vscode.window.showErrorMessage(`X16 Oscar64: there's no '${prg}' and compile is false.`);
+            return undefined;
+        }
+    }
+
+    const dbj = prg.replace(/\.prg$/i, '.dbj');
+    if (!fs.existsSync(dbj)) {
+        vscode.window.showErrorMessage(`X16 Oscar64: there's no debug information '${path.basename(dbj)}' next to '${path.basename(prg)}'. Build with Oscar64's -g option.`);
+        return undefined;
+    }
+    return prg;
+}
+
+/**
+ * The file to put on the SD card for a program: the .prg itself if it already has the name it has there, otherwise a
+ * copy with that name, in a folder of the session's own.
+ */
+function sdCardCopy(prg: string, sdCardName: string, folder: string): string {
+    const name = path.posix.basename(sdCardName);
+    if (path.basename(prg).toLowerCase() === name.toLowerCase())
+        return prg;
+
+    fs.mkdirSync(folder, { recursive: true });
+    const copy = path.join(folder, name);
+    fs.copyFileSync(prg, copy);
+    return copy;
+}
+
 /** Offers "Debug <file>" for open C files in the Run and Debug picker. */
 class DynamicConfigurationProvider implements vscode.DebugConfigurationProvider {
     provideDebugConfigurations(): vscode.DebugConfiguration[] {
@@ -183,8 +229,13 @@ class OscarConfigurationProvider implements vscode.DebugConfigurationProvider {
         // project
         if (!config.type && !config.request && !config.name) {
             const editor = vscode.window.activeTextEditor;
-            if (editor && isSource(editor.document.fileName))
+            if (editor && isSource(editor.document.fileName)) {
+                // a file in a project of several programs debugs them all
+                const project = projectFor(editor.document.fileName);
+                if (project && hasPrograms(project))
+                    return { type: 'oscar64', request: 'launch', name: 'Debug C on the X16', project: project.file };
                 return { type: 'oscar64', request: 'launch', name: 'Debug C on the X16', program: editor.document.fileName };
+            }
 
             const root = folder?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
             const project = root ? path.join(root, projectFileName) : undefined;
@@ -224,34 +275,35 @@ class OscarConfigurationProvider implements vscode.DebugConfigurationProvider {
         const oscar = resolveConfiguration(launch, project, settingDefaults(), resolve);
         if (!oscar.program) {
             vscode.window.showErrorMessage(project
-                ? `X16 Oscar64: '${project.file}' doesn't say what to debug: set debugMode.settings.source to the C file.`
+                ? `X16 Oscar64: '${project.file}' doesn't say what to debug: set debugMode.settings.source to the C file, or programs for several.`
                 : 'X16 Oscar64: the launch configuration has no program.');
-            return undefined;
-        }
-        if (!fs.existsSync(oscar.program)) {
-            vscode.window.showErrorMessage(`X16 Oscar64: the program '${oscar.program}' doesn't exist.`);
             return undefined;
         }
         const program = oscar.program;
 
-        // C is compiled first; a .prg is used as it is, with its .dbj
-        let prg = program;
-        if (isSource(program)) {
-            prg = outputPrg(program, oscar.outputFolder);
-            if (oscar.compile !== false) {
-                await vscode.workspace.saveAll(false);
-                if (!await compiler.compile(program, prg, oscar.compilerArgs ?? []))
-                    return undefined;
-            } else if (!fs.existsSync(prg)) {
-                vscode.window.showErrorMessage(`X16 Oscar64: there's no '${prg}' and compile is false.`);
-                return undefined;
-            }
-        }
+        // the project goes in the extension's storage, named for the program so each has its own
+        const storage = (this.context.storageUri ?? this.context.globalStorageUri).fsPath;
+        fs.mkdirSync(storage, { recursive: true });
+        const hash = crypto.createHash('sha1').update(path.resolve(program).toLowerCase()).digest('hex').slice(0, 12);
+        const name = `${path.basename(program, path.extname(program))}-${hash}`;
 
-        const dbj = prg.replace(/\.prg$/i, '.dbj');
-        if (!fs.existsSync(dbj)) {
-            vscode.window.showErrorMessage(`X16 Oscar64: there's no debug information '${path.basename(dbj)}' next to the program. Build with Oscar64's -g option.`);
-            return undefined;
+        let built: string | BuiltProgram[];
+        if (oscar.programs) {
+            // each program built, then put on the SD card with its name there
+            await vscode.workspace.saveAll(false);
+            const list: BuiltProgram[] = [];
+            for (const p of oscar.programs) {
+                const prg = await prepare(p.source ?? p.prg!, oscar.outputFolder, p.compilerArgs, oscar.compile);
+                if (!prg)
+                    return undefined;
+                list.push({ prg, name: p.name, sdCardFile: sdCardCopy(prg, p.name, path.join(storage, `${name}-sdcard`)) });
+            }
+            built = list;
+        } else {
+            const prg = await prepare(program, oscar.outputFolder, oscar.compilerArgs ?? [], oscar.compile);
+            if (!prg)
+                return undefined;
+            built = prg;
         }
 
         const assembly = debugModeAssembly(vscode.workspace.getConfiguration().get<string>('bitMagicX16Oscar64.debugModePath'), this.context.extensionPath);
@@ -260,16 +312,12 @@ class OscarConfigurationProvider implements vscode.DebugConfigurationProvider {
             return undefined;
         }
 
-        const x16Project = buildProject(oscar, prg, assembly, project?.project, project?.folder);
-
-        // the project goes in the extension's storage, named for the program so each has its own
-        const storage = (this.context.storageUri ?? this.context.globalStorageUri).fsPath;
-        fs.mkdirSync(storage, { recursive: true });
-        const hash = crypto.createHash('sha1').update(path.resolve(program).toLowerCase()).digest('hex').slice(0, 12);
-        const projectFile = path.join(storage, `${path.basename(program, path.extname(program))}-${hash}.json`);
+        const x16Project = buildProject(oscar, built, assembly, project?.project, project?.folder);
+        const projectFile = path.join(storage, `${name}.json`);
         fs.writeFileSync(projectFile, JSON.stringify(x16Project, null, 4));
 
-        output.appendLine(`Debugging ${prg} (project ${projectFile})`);
+        const debugging = typeof built === 'string' ? built : built.map(b => `${b.prg} (${b.name})`).join(', ');
+        output.appendLine(`Debugging ${debugging} (project ${projectFile})`);
 
         // BitMagic's adapter runs X16D, which loads the Oscar64 debug mode from the project
         return bitMagicConfiguration(config.name ?? 'Debug C on the X16', projectFile, workspaceFolder);

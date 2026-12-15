@@ -2,7 +2,7 @@
 
 Debug several C programs in one session, each built and put on the SD card, and follow whichever one is loaded, as BitMagic does for `.bmasm` projects with several `files`.
 
-Status: phases 1 and 2 done. Phase 1 (X16D) is merged (BitMagic.X16Debugger PR #18). Phase 2 (the debug mode) is on the several-programs branch, with the loading DAP tests passing. Next: phase 3, the extension.
+Status: all phases done, on the several-programs branch (and the docs site's oscar64-several-programs). X16D: PR #18 merged, #19 (a comment) open. Before the extension is released, BitMagic needs releasing with #18: the debug mode now needs it for every session, not only several programs. Not tested: a program loaded by C code rather than typed (it goes through the same kernal LOAD).
 
 ## How .bmasm does it
 
@@ -38,7 +38,7 @@ Oscar64 gets the same model, but the debug mode owns the C debug information, so
 - `programs` in `oscar64.bitmagic.json`: the schema, the settings page (a list editor, like BitMagic's `files`), the schema generator.
 - F5 builds every program, with errors in Problems, and stops if any fails. Compile C File builds the program the file is in.
 - Each `.prg` goes on the SD card as its `outputFilename`, always fresh; no hand-written `sdCardFiles`.
-- `run`: `true` for the first program, or a name, eg `"run": "MENU.PRG"`.
+- `run`: `true` runs the first program. (Naming another, eg `"run": "MENU.PRG"`, was left out: putting it first does the same.)
 - Hovers use the file's program; the live view shows the loaded one.
 
 ## 4. Tests
