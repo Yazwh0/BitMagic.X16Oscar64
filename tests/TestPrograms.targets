@@ -18,7 +18,7 @@
   <ItemGroup>
     <!-- built first so GenerateTestPrograms can run it; nothing of it is referenced -->
     <ProjectReference Include="$(TestDataProject)" ReferenceOutputAssembly="false" />
-    <TestDataInput Include="$(TestProgramsDir)*.c;$(MSBuildThisFileDirectory)..\samples\hello\main.c;$(MSBuildThisFileDirectory)BitMagic.X16Oscar64.TestData\*.cs" />
+    <TestDataInput Include="$(TestProgramsDir)*.c;$(MSBuildThisFileDirectory)..\samples\hello\main.c;$(MSBuildThisFileDirectory)..\samples\menu-and-game\*.c;$(MSBuildThisFileDirectory)..\samples\menu-and-game\*.h;$(MSBuildThisFileDirectory)BitMagic.X16Oscar64.TestData\*.cs" />
   </ItemGroup>
 
   <Target Name="GenerateTestPrograms" BeforeTargets="AssignTargetPaths" Inputs="@(TestDataInput)" Outputs="$(TestProgramsDir)out\.generated">

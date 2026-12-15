@@ -26,6 +26,9 @@ internal static class TestPrograms
         new("game", "game.c", "-tm=x16 -n -g -O0"),
         // the extension's sample (written by vscode/src/template.ts), for the test of the extension's project
         new("hello", "../../samples/hello/main.c", "-tm=x16 -g -n -O0"),
+        // the sample of several programs: the menu loads and runs the game itself
+        new("sample_menu", "../../samples/menu-and-game/menu.c", "-tm=x16 -g -n -O0"),
+        new("sample_game", "../../samples/menu-and-game/game.c", "-tm=x16 -g -n -O0"),
     ];
 
     public static readonly SnapshotSpec[] Snapshots =

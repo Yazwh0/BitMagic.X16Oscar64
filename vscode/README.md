@@ -49,7 +49,7 @@ For several programs, such as a menu and the game it loads, list them in `progra
 }
 ```
 
-F5 builds them all, puts each on the SD card as its `outputFilename` (the `.prg`'s name in capitals if not given), and runs the first. Whichever the X16 then loads, typed or from your code, is the one debugged.
+F5 builds them all, puts each on the SD card as its `outputFilename` (the `.prg`'s name in capitals if not given), and runs the first. Whichever the X16 then loads, typed or from your code, is the one debugged. The repository's [`samples/menu-and-game`](https://github.com/Yazwh0/BitMagic.X16Oscar64/tree/main/samples/menu-and-game) is a menu that loads and runs the game.
 
 ### launch.json
 

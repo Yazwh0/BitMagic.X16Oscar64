@@ -154,6 +154,46 @@ public sealed class LoadingTests
         Assert.AreEqual(1, dap.OutputCount(Finished), "game ending isn't menu ending" + Environment.NewLine + dap.OutputText);
     }
 
+    /// <summary>
+    /// The sample of several programs (samples/menu-and-game): the menu is run, and loads and runs the game from its
+    /// own code, through a loader in golden RAM. Nothing is typed; the game is debugged as soon as it's loaded.
+    /// </summary>
+    [TestMethod]
+    public void TheSamplesMenuLoadsTheGameItself()
+    {
+        var sample = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(DapClient.TypesSource)!, "..", "..", "samples", "menu-and-game"));
+        var game = Path.Combine(sample, "game.c");
+
+        // on the SD card with their names there, as the extension's sdCardCopy does
+        var folder = Path.Combine(Path.GetTempPath(), "BitMagic.X16Oscar64.DapTests", "sample-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.Copy(Prg("sample_menu"), Path.Combine(folder, "MENU.PRG"));
+        File.Copy(Prg("sample_game"), Path.Combine(folder, "GAME.PRG"));
+
+        using var dap = DapClient.Start();
+        var programs = new JArray(
+            new JObject { ["program"] = Prg("sample_menu"), ["outputFilename"] = "MENU.PRG" },
+            new JObject { ["program"] = Prg("sample_game"), ["outputFilename"] = "GAME.PRG" });
+        dap.Launch("sample_menu",
+            settings: new JObject { ["programs"] = programs, ["onProgramEnd"] = "terminate" },
+            project: OnTheSdCard(Path.Combine(folder, "MENU.PRG"), Path.Combine(folder, "GAME.PRG")));
+
+        var line = Array.FindIndex(File.ReadAllLines(game), l => l.Contains("score += points(level, round);")) + 1;
+        var breakpoint = dap.SetBreakpoints(game, line).Breakpoints.Single();
+        Assert.IsFalse(breakpoint.Verified, "the menu's running, not the game");
+
+        Assert.AreEqual(StoppedEvent.ReasonValue.Breakpoint, dap.WaitForStop().Reason, dap.OutputText);
+        AssertStoppedIn(dap, "play", "game.c");
+        Assert.AreEqual("4", dap.Evaluate("level"), "the level the menu chose, passed through golden RAM");
+        Assert.AreEqual("0", dap.Evaluate("round"));
+        StringAssert.Contains(dap.OutputText, "/GAME.PRG loaded, debugging 'sample_game.prg'.");
+
+        // the game's end is the session's
+        dap.SetBreakpoints(game, Array.Empty<int>());
+        dap.Continue();
+        Assert.IsTrue(dap.WaitForTerminate(), dap.OutputText);
+    }
+
     /// <summary>A MENU.PRG on the SD card that isn't the build being debugged is said so, and not debugged.</summary>
     [TestMethod]
     public void AnOldBuildIsntDebugged()

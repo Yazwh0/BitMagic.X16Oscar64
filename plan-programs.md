@@ -2,7 +2,7 @@
 
 Debug several C programs in one session, each built and put on the SD card, and follow whichever one is loaded, as BitMagic does for `.bmasm` projects with several `files`.
 
-Status: all phases done, on the several-programs branch (and the docs site's oscar64-several-programs). X16D: PR #18 merged, #19 (a comment) open. Before the extension is released, BitMagic needs releasing with #18: the debug mode now needs it for every session, not only several programs. Not tested: a program loaded by C code rather than typed (it goes through the same kernal LOAD).
+Status: all phases done, on the several-programs branch (and the docs site's oscar64-several-programs). X16D: PRs #18 and #19 merged. Before the extension is released, BitMagic needs releasing with #18: the debug mode now needs it for every session, not only several programs. A program loaded by C code is covered by the sample, samples/menu-and-game (a menu that loads the game through a loader in golden RAM), and its DAP test.
 
 ## How .bmasm does it
 
