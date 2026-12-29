@@ -322,6 +322,19 @@
         "type": "string"
       }
     },
+    "cpu": {
+      "description": "The CPU the project is for, if it isn't the machine's own. The code is compiled for it, and the emulator has it.",
+      "x-category": "Program",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "WDC65c02",
+        "WDC65c816",
+        "CSG65ce02"
+      ]
+    },
     "keyboardBuffer": {
       "description": "Prefill the keyboard buffer with this data. 16bytes max, rest are discarded.",
       "x-category": "Startup",
@@ -571,7 +584,7 @@
       "default": "host"
     },
     "fxFixed": {
-      "description": "Make VERA FX behave like the official emulator where it differs from the hardware: steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.",
+      "description": "Make VERA behave like the official emulator where it differs from the hardware: 1bpp bitmaps use the palette offset, steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.",
       "x-category": "Hardware",
       "type": "boolean",
       "default": false
@@ -601,6 +614,47 @@
       "x-category": "VERA Flash",
       "type": "boolean",
       "default": false
+    },
+    "record": {
+      "description": "Video recording to MP4, which needs ffmpeg. Records the whole session with wholeSession, otherwise these are the settings for .capturevideo and the Start Recording command.",
+      "x-category": "Recording",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "path": {
+          "description": "The MP4 to write, relative to the project. {date} is replaced by the date and time, {n} by the next number that isn't taken. .capturevideo can name its own file.",
+          "x-editor": "file",
+          "x-fileFilter": [
+            "mp4"
+          ],
+          "type": "string",
+          "default": "recordings/capture-{n}.mp4"
+        },
+        "wholeSession": {
+          "description": "Record from the start of the session to the end.",
+          "type": "boolean",
+          "default": false
+        },
+        "scale": {
+          "description": "Whole number scale for the 640x480 display, nearest neighbour so pixels stay sharp. 2 compresses better than 1.",
+          "type": "integer",
+          "default": 2
+        },
+        "lossless": {
+          "description": "If the encoder can't keep up, wait for it rather than repeat frames. Every frame is then recorded, but the emulator can slow down.",
+          "type": "boolean",
+          "default": false
+        },
+        "ffmpegPath": {
+          "description": "ffmpeg to use. Found on the PATH if not set.",
+          "x-editor": "file",
+          "type": "string",
+          "default": ""
+        }
+      }
     }
   },
   "required": [
